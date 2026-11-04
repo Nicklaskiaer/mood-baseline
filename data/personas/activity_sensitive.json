@@ -1,0 +1,138 @@
+{
+  "name": "activity_sensitive",
+  "description": "Activity and getting out of the house change most; sleep stays stable; changes build over weeks.",
+  "answers": [
+    {
+      "question_id": "typical_sleep_duration",
+      "type": "S",
+      "value": 6.5
+    },
+    {
+      "question_id": "typical_bedtime",
+      "type": "S",
+      "value": "00:30"
+    },
+    {
+      "question_id": "typical_wake_time",
+      "type": "S",
+      "value": "07:00"
+    },
+    {
+      "question_id": "sleep_variation",
+      "type": "S+F",
+      "value": "regular"
+    },
+    {
+      "question_id": "activity_level",
+      "type": "S+F",
+      "value": "moderate",
+      "text": "I walk a lot and go to the gym three times a week."
+    },
+    {
+      "question_id": "weekday_weekend",
+      "type": "C",
+      "text": "There's no real difference between weekdays and weekends."
+    },
+    {
+      "question_id": "early_signs_depression",
+      "type": "C",
+      "text": "I stop exercising and stay at home on the sofa most of the day. I barely leave the apartment. My sleep stays about the same."
+    },
+    {
+      "question_id": "early_signs_mania",
+      "type": "C",
+      "text": "I start lots of projects and I'm out of the house all day, walking and cycling everywhere. Some days I do a lot, other days nothing. My sleep doesn't really change."
+    },
+    {
+      "question_id": "first_signs",
+      "type": "C+F",
+      "text": "I stop going to the gym and stay at home more. When I'm high I walk around much more than usual."
+    },
+    {
+      "question_id": "onset_speed",
+      "type": "S+F",
+      "value": "weeks",
+      "text": "It creeps up on me over a few weeks."
+    },
+    {
+      "question_id": "device_use_high",
+      "type": "C",
+      "text": "My watch use doesn't change."
+    },
+    {
+      "question_id": "device_use_low",
+      "type": "C",
+      "text": "I don't bother putting my watch on."
+    },
+    {
+      "question_id": "current_mood",
+      "type": "S+F",
+      "value": "stable"
+    },
+    {
+      "question_id": "treatment",
+      "type": "S+F",
+      "value": "changed",
+      "text": "My quetiapine dose was lowered two weeks ago."
+    },
+    {
+      "question_id": "wears_watch_daily",
+      "type": "S",
+      "value": "mostly"
+    },
+    {
+      "question_id": "sleeps_with_watch",
+      "type": "S",
+      "value": "mostly"
+    },
+    {
+      "question_id": "carries_phone",
+      "type": "S",
+      "value": "always"
+    },
+    {
+      "question_id": "confounders",
+      "type": "C",
+      "text": "Travelling for work and having a cold."
+    },
+    {
+      "question_id": "substances",
+      "type": "S+F",
+      "value": [
+        "alcohol"
+      ],
+      "text": "A few beers at the weekend."
+    },
+    {
+      "question_id": "age",
+      "type": "S",
+      "value": 31
+    },
+    {
+      "question_id": "bipolar_type",
+      "type": "S",
+      "value": "bipolar_2"
+    },
+    {
+      "question_id": "communication_style",
+      "type": "S+F",
+      "value": "gentle",
+      "text": "Please don't use clinical words."
+    },
+    {
+      "question_id": "show_data",
+      "type": "S",
+      "value": "no"
+    },
+    {
+      "question_id": "follow_up",
+      "type": "S",
+      "value": "yes"
+    },
+    {
+      "question_id": "helpers",
+      "type": "C",
+      "text": "My partner, and a walk in the forest."
+    }
+  ]
+}

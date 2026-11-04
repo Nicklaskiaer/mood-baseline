@@ -1,0 +1,314 @@
+# Onboarding question bank. Validated by src/pipeline/onboarding.py (QuestionBank).
+#
+# type:   S = structured, S+F = structured + free-text follow-up, C = conversational, C+F = C + follow-up
+# role:   A baseline prior · B sensitivity · C data quality / context · D population prior · E notification
+# answer: number | time | choice | multi_choice | text
+#
+# Structured answers map straight to values (confidence 1; "not sure" options have confidence 0):
+#   effects:  [{feature, param: mean|sd, value}]   prior values (number/time answers take the value from the answer)
+#   settings: {name: value}                        non-feature settings (see OnboardingSettings)
+#   widen_sd: [features]                           substances widen the starting spread on these features
+# Free text (C, C+F) is scored with the NLI model against config/hypotheses.yaml:
+#   hypothesis_sets: which sets to score (mania, depression, weekend)
+#   scores_as: sensitivity (w, s per feature) | first_signs (boost list) | weekend_gap (prior)
+#   target_features: the only features scored; everything else stays null
+# Follow-up text on S+F items is stored for context but not scored.
+
+questions:
+
+  # ---------------------------------------------------------------- A. Baseline prior
+  - id: typical_sleep_duration
+    wording: "On a normal night, how many hours do you sleep?"
+    type: S
+    role: A
+    answer: number
+    range: [2, 14]
+    effects: [{feature: sleep_duration, param: mean}]
+
+  - id: typical_bedtime
+    wording: "When do you normally fall asleep? (HH:MM)"
+    type: S
+    role: A
+    answer: time
+    time_ref: "18:00"     # sleep_onset = minutes after 18:00
+    effects: [{feature: sleep_onset, param: mean}]
+
+  - id: typical_wake_time
+    wording: "When do you normally wake up? (HH:MM)"
+    type: S
+    role: A
+    answer: time
+    time_ref: "00:00"     # wake_time = minutes after 00:00
+    effects: [{feature: wake_time, param: mean}]
+
+  - id: sleep_variation
+    wording: "How much do your sleep times normally vary?"
+    followup: "Anything that explains the variation?"
+    type: S+F
+    role: A
+    answer: choice
+    options:
+      regular:
+        label: "Regular: about the same time every night"
+        effects:
+          - {feature: sleep_onset, param: sd, value: 30}        # min
+          - {feature: wake_time, param: sd, value: 30}          # min
+          - {feature: sleep_duration, param: sd, value: 0.75}   # h
+          - {feature: sleep_variability, param: mean, value: 30}  # 7-day SD of onset ~ onset SD
+      variable:
+        label: "Variable: often an hour or more different"
+        effects:
+          - {feature: sleep_onset, param: sd, value: 60}
+          - {feature: wake_time, param: sd, value: 60}
+          - {feature: sleep_duration, param: sd, value: 1.25}
+          - {feature: sleep_variability, param: mean, value: 60}
+      shift_based:
+        label: "Shift-based: depends on my work schedule"
+        effects:
+          - {feature: sleep_onset, param: sd, value: 120}
+          - {feature: wake_time, param: sd, value: 120}
+          - {feature: sleep_duration, param: sd, value: 2.0}
+          - {feature: sleep_variability, param: mean, value: 120}
+      not_sure: {label: "Not sure", confidence: 0}
+
+  - id: activity_level
+    wording: "How active are you on a normal day?"
+    followup: "What does a normal day look like for you?"
+    type: S+F
+    role: A
+    answer: choice
+    options:
+      sedentary:
+        label: "Mostly sitting (under 4,000 steps)"
+        effects: [{feature: steps, param: mean, value: 3000}, {feature: steps, param: sd, value: 1500},
+                  {feature: distance, param: mean, value: 1.5}]
+      light:
+        label: "Light (4,000-7,000 steps)"
+        effects: [{feature: steps, param: mean, value: 5500}, {feature: steps, param: sd, value: 2000},
+                  {feature: distance, param: mean, value: 3.0}]
+      moderate:
+        label: "Moderate (7,000-10,000 steps)"
+        effects: [{feature: steps, param: mean, value: 8500}, {feature: steps, param: sd, value: 2500},
+                  {feature: distance, param: mean, value: 5.0}]
+      very_active:
+        label: "Very active (over 10,000 steps)"
+        effects: [{feature: steps, param: mean, value: 12000}, {feature: steps, param: sd, value: 3500},
+                  {feature: distance, param: mean, value: 7.5}]
+      not_sure: {label: "Not sure", confidence: 0}
+
+  - id: weekday_weekend
+    wording: "How do your weekends usually differ from weekdays, for sleep and activity?"
+    type: C
+    role: A
+    answer: text
+    scores_as: weekend_gap
+    hypothesis_sets: [weekend]
+    target_features: [sleep_onset, wake_time, sleep_duration, steps]
+
+  # ---------------------------------------------------------------- B. Sensitivity
+  - id: early_signs_depression
+    wording: "When you start to feel low or depressed, what changes first in your sleep, activity or daily routine?"
+    type: C
+    role: B
+    answer: text
+    scores_as: sensitivity
+    hypothesis_sets: [depression]
+    target_features: &behaviour [sleep_duration, sleep_onset, wake_time, night_awakenings, sleep_variability,
+                                 steps, activity_timing, activity_variability, distance]
+
+  - id: early_signs_mania
+    wording: "When you start to feel high, hypomanic or manic, what changes first in your sleep, activity or daily routine?"
+    type: C
+    role: B
+    answer: text
+    scores_as: sensitivity
+    hypothesis_sets: [mania]
+    target_features: *behaviour
+
+  - id: first_signs
+    wording: "Of those changes, which ones usually show up first?"
+    followup: "Is that the same for high and low periods?"
+    type: C+F
+    role: B
+    answer: text
+    scores_as: first_signs
+    # A feature gets the boost (in both states) if a >= first_signs_min_a in any of these sets:
+    # the directional sets catch "I stop going to the gym", first_signs catches "my sleep changes first".
+    hypothesis_sets: [mania, depression, first_signs]
+    target_features: *behaviour
+
+  - id: onset_speed
+    wording: "How quickly do changes in your mood normally develop?"
+    followup: "Can you describe a typical start?"
+    type: S+F
+    role: B
+    answer: choice
+    options:
+      hours_days: {label: "Over hours or a few days", settings: {onset_speed: fast}}
+      weeks: {label: "Over weeks", settings: {onset_speed: slow}}
+      not_sure: {label: "Not sure", confidence: 0}
+
+  # Asked per state: the NLI model cannot reliably tell "when I'm high" from "when I'm low" inside one answer.
+  - id: device_use_high
+    wording: "Does the way you use your watch change when you feel high or hypomanic?"
+    type: C
+    role: B
+    answer: text
+    scores_as: sensitivity
+    hypothesis_sets: [mania]
+    target_features: &adherence [watch_wear_hours, watch_worn_at_night]
+
+  - id: device_use_low
+    wording: "Does the way you use your watch change when you feel low or depressed?"
+    type: C
+    role: B
+    answer: text
+    scores_as: sensitivity
+    hypothesis_sets: [depression]
+    target_features: *adherence
+
+  # ---------------------------------------------------------------- C. Data quality and context
+  - id: current_mood
+    wording: "How would you describe your mood right now?"
+    followup: "Anything you want to add?"
+    type: S+F
+    role: C
+    answer: choice
+    options:
+      stable: {label: "Stable / like my normal self", settings: {mood_state: stable}}
+      low: {label: "Low", settings: {mood_state: low}}
+      high: {label: "High", settings: {mood_state: high}}
+      mixed: {label: "Mixed", settings: {mood_state: mixed}}
+      not_sure: {label: "Not sure", confidence: 0}
+
+  - id: treatment
+    wording: "Are you currently in treatment, and has anything changed recently?"
+    followup: "What changed, and when?"
+    type: S+F
+    role: C
+    answer: choice
+    options:
+      none: {label: "No current treatment", settings: {treatment_recent_change: false}}
+      stable: {label: "Yes, no changes in the last 4 weeks", settings: {treatment_recent_change: false}}
+      changed: {label: "Yes, changed in the last 4 weeks", settings: {treatment_recent_change: true}}
+      not_sure: {label: "Not sure", confidence: 0}
+
+  - id: wears_watch_daily
+    wording: "Do you wear your smartwatch every day?"
+    type: S
+    role: C
+    answer: choice
+    options:   # also the day-0 value for watch_wear_hours (h/day incl. nights for typical wearers)
+      always: {label: "Always", settings: {wears_watch_daily: always},
+               effects: [{feature: watch_wear_hours, param: mean, value: 20}]}
+      mostly: {label: "Most days", settings: {wears_watch_daily: mostly},
+               effects: [{feature: watch_wear_hours, param: mean, value: 15}]}
+      sometimes: {label: "Sometimes", settings: {wears_watch_daily: sometimes},
+                  effects: [{feature: watch_wear_hours, param: mean, value: 8}]}
+      never: {label: "Rarely or never", settings: {wears_watch_daily: never},
+              effects: [{feature: watch_wear_hours, param: mean, value: 2}]}
+
+  - id: sleeps_with_watch
+    wording: "Do you sleep with your smartwatch on?"
+    type: S
+    role: C
+    answer: choice
+    options:   # also the day-0 value for watch_worn_at_night (share of nights)
+      always: {label: "Always", settings: {sleeps_with_watch: always},
+               effects: [{feature: watch_worn_at_night, param: mean, value: 0.95}]}
+      mostly: {label: "Most nights", settings: {sleeps_with_watch: mostly},
+               effects: [{feature: watch_worn_at_night, param: mean, value: 0.75}]}
+      sometimes: {label: "Sometimes", settings: {sleeps_with_watch: sometimes},
+                  effects: [{feature: watch_worn_at_night, param: mean, value: 0.4}]}
+      never: {label: "Rarely or never", settings: {sleeps_with_watch: never},
+              effects: [{feature: watch_worn_at_night, param: mean, value: 0.05}]}
+
+  - id: carries_phone
+    wording: "Do you normally carry your phone with you when you leave home?"
+    type: S
+    role: C
+    answer: choice
+    options:
+      always: {label: "Always", settings: {carries_phone: always}}
+      mostly: {label: "Mostly", settings: {carries_phone: mostly}}
+      sometimes: {label: "Sometimes", settings: {carries_phone: sometimes}}
+      never: {label: "Rarely or never", settings: {carries_phone: never}}
+
+  - id: confounders
+    wording: "What can change your sleep or activity without your mood changing? (exams, shifts, travel, illness, ...)"
+    type: C
+    role: C
+    answer: text      # stored as context; confounder days are tagged separately (simulation)
+
+  - id: substances
+    wording: "Do you use any of these regularly?"
+    followup: "How much, roughly?"
+    type: S+F
+    role: C
+    answer: multi_choice
+    options:
+      alcohol: {label: "Alcohol", settings: {substances: [alcohol]},
+                widen_sd: [sleep_duration, sleep_onset, wake_time, night_awakenings]}
+      nicotine: {label: "Nicotine", settings: {substances: [nicotine]},
+                 widen_sd: [sleep_onset, night_awakenings]}
+      recreational_drugs: {label: "Recreational drugs", settings: {substances: [recreational_drugs]},
+                           widen_sd: [sleep_duration, sleep_onset, wake_time, night_awakenings, steps]}
+      caffeine: {label: "Caffeine (more than 3 cups a day)", settings: {substances: [caffeine]},
+                 widen_sd: [sleep_onset, night_awakenings]}
+      none: {label: "None of these"}
+
+  # ---------------------------------------------------------------- D. Population prior
+  - id: age
+    wording: "How old are you?"
+    type: S
+    role: D
+    answer: number
+    range: [16, 100]
+    setting: age
+
+  - id: bipolar_type
+    wording: "Which diagnosis have you been given?"
+    type: S
+    role: D
+    answer: choice
+    options:
+      bipolar_1: {label: "Bipolar I", settings: {bipolar_type: bipolar_1}}
+      bipolar_2: {label: "Bipolar II", settings: {bipolar_type: bipolar_2}}
+      depression: {label: "Depression", settings: {bipolar_type: depression}}
+      not_sure: {label: "Not sure / prefer not to say", confidence: 0}
+
+  # ---------------------------------------------------------------- E. Notification
+  - id: communication_style
+    wording: "How would you like us to tell you about changes?"
+    followup: "Anything we should avoid saying?"
+    type: S+F
+    role: E
+    answer: choice
+    options:
+      direct: {label: "Direct and to the point", settings: {communication_style: direct}}
+      gentle: {label: "Gentle and supportive", settings: {communication_style: gentle}}
+      brief: {label: "As short as possible", settings: {communication_style: brief}}
+
+  - id: show_data
+    wording: "Do you want to see the numbers behind a message?"
+    type: S
+    role: E
+    answer: choice
+    options:
+      "yes": {label: "Yes", settings: {show_data: true}}
+      "no": {label: "No", settings: {show_data: false}}
+
+  - id: follow_up
+    wording: "Should we ask whether a detected change matches how you feel?"
+    type: S
+    role: E
+    answer: choice
+    options:
+      "yes": {label: "Yes", settings: {follow_up: true}}
+      "no": {label: "No", settings: {follow_up: false}}
+
+  - id: helpers
+    wording: "Who or what normally helps you when things start to change?"
+    type: C
+    role: E
+    answer: text      # stored; quoted as the suggestion in messages

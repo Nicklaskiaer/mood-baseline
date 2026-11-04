@@ -1,0 +1,59 @@
+# Population fallbacks, used when an answer is missing, "not sure", or below
+# baseline.min_answer_confidence. Hand-set for the MVP: rough adult values, NOT fitted
+# to any dataset. Replace with literature values before any claims are made.
+
+age_groups:            # inclusive age ranges
+  young: [16, 29]
+  middle: [30, 49]
+  older: [50, 120]
+default_age_group: middle   # when age is missing
+
+# Per feature: weekday mean, sd and weekday->weekend gap. `by_age` overrides the mean.
+features:
+  sleep_duration:      {mean: 7.0, sd: 1.0, weekend_gap: 0.5, by_age: {young: 7.5, older: 6.8}}     # h
+  sleep_onset:         {mean: 330, sd: 60, weekend_gap: 45, by_age: {young: 360, older: 300}}        # min after 18:00 (23:30)
+  wake_time:           {mean: 435, sd: 60, weekend_gap: 60, by_age: {young: 465, older: 405}}        # min after 00:00 (07:15)
+  night_awakenings:    {mean: 1.5, sd: 1.5, weekend_gap: 0, by_age: {older: 2.5}}                    # count
+  sleep_variability:   {mean: 45, sd: 20, weekend_gap: 0}                                            # min
+  steps:               {mean: 7000, sd: 3000, weekend_gap: -500, by_age: {older: 6000}}             # steps/day
+  activity_timing:     {mean: 14.5, sd: 1.5, weekend_gap: 1.0}                                       # hour
+  activity_variability: {mean: 2500, sd: 1200, weekend_gap: 0}                                       # steps
+  distance:            {mean: 4.0, sd: 2.5, weekend_gap: 0}                                          # km/day
+  watch_wear_hours:    {mean: 16, sd: 5, weekend_gap: 0}                                             # h/day
+  watch_worn_at_night: {mean: 0.7, sd: 0.45, weekend_gap: 0}                                         # share of nights
+
+# Sensitivity fallbacks (deviation scoring): w in [0, 1] and expected direction per state.
+# Rough clinical picture: mania -> less sleep, later bedtime, more activity and going out;
+# depression -> more sleep / later waking, less activity, staying home.
+sensitivity:
+  mania:
+    sleep_duration: {w: 0.6, s: -1}
+    sleep_onset: {w: 0.5, s: 1}
+    wake_time: {w: 0.3, s: -1}
+    night_awakenings: {w: 0.2, s: 1}
+    sleep_variability: {w: 0.4, s: 1}
+    steps: {w: 0.5, s: 1}
+    activity_timing: {w: 0.3, s: 1}
+    activity_variability: {w: 0.3, s: 1}
+    distance: {w: 0.4, s: 1}
+    watch_wear_hours: {w: 0.2, s: -1}
+    watch_worn_at_night: {w: 0.2, s: -1}
+  depression:
+    sleep_duration: {w: 0.5, s: 1}
+    sleep_onset: {w: 0.3, s: 1}
+    wake_time: {w: 0.5, s: 1}
+    night_awakenings: {w: 0.3, s: 1}
+    sleep_variability: {w: 0.3, s: 1}
+    steps: {w: 0.6, s: -1}
+    activity_timing: {w: 0.2, s: 1}
+    activity_variability: {w: 0.2, s: -1}
+    distance: {w: 0.5, s: -1}
+    watch_wear_hours: {w: 0.3, s: -1}
+    watch_worn_at_night: {w: 0.2, s: -1}
+
+# Multiplies the fallback w per state by diagnosis (unknown = 1).
+sensitivity_by_type:
+  bipolar_1: {mania: 1.0, depression: 1.0}
+  bipolar_2: {mania: 0.7, depression: 1.0}    # hypomania: milder high periods
+  depression: {mania: 0.3, depression: 1.0}
+  unknown: {mania: 1.0, depression: 1.0}

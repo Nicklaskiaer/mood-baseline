@@ -1,0 +1,9 @@
+# Health data stays out of git (GDPR Art. 9); only synthetic personas are tracked.
+data/*
+!data/personas/
+outputs/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

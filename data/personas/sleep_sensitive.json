@@ -1,0 +1,138 @@
+{
+  "name": "sleep_sensitive",
+  "description": "Sleep drops sharply in high periods and goes up in low periods; changes develop over days. Confident, specific answers.",
+  "answers": [
+    {
+      "question_id": "typical_sleep_duration",
+      "type": "S",
+      "value": 6.0
+    },
+    {
+      "question_id": "typical_bedtime",
+      "type": "S",
+      "value": "01:00"
+    },
+    {
+      "question_id": "typical_wake_time",
+      "type": "S",
+      "value": "07:30"
+    },
+    {
+      "question_id": "sleep_variation",
+      "type": "S+F",
+      "value": "variable",
+      "text": "It depends on deadlines at uni."
+    },
+    {
+      "question_id": "activity_level",
+      "type": "S+F",
+      "value": "light",
+      "text": "I cycle to campus and sit most of the day."
+    },
+    {
+      "question_id": "weekday_weekend",
+      "type": "C",
+      "text": "On weekends I go to bed later and I get up late. I walk less on weekends."
+    },
+    {
+      "question_id": "early_signs_depression",
+      "type": "C",
+      "text": "I sleep much more, sometimes eleven or twelve hours. I stay in bed late in the morning and can't get up."
+    },
+    {
+      "question_id": "early_signs_mania",
+      "type": "C",
+      "text": "The first thing is my sleep. I only sleep three or four hours a night and I go to bed very late, but I don't feel tired. I wake up very early too."
+    },
+    {
+      "question_id": "first_signs",
+      "type": "C+F",
+      "text": "My sleep always changes first, a few days before anything else. It is the same for high and low periods."
+    },
+    {
+      "question_id": "onset_speed",
+      "type": "S+F",
+      "value": "hours_days",
+      "text": "Within two or three nights of bad sleep I know something is going on."
+    },
+    {
+      "question_id": "device_use_high",
+      "type": "C",
+      "text": "I keep wearing my watch, nothing changes."
+    },
+    {
+      "question_id": "device_use_low",
+      "type": "C",
+      "text": "I take my watch off at night because it annoys me."
+    },
+    {
+      "question_id": "current_mood",
+      "type": "S+F",
+      "value": "stable"
+    },
+    {
+      "question_id": "treatment",
+      "type": "S+F",
+      "value": "stable",
+      "text": "Lithium for two years."
+    },
+    {
+      "question_id": "wears_watch_daily",
+      "type": "S",
+      "value": "always"
+    },
+    {
+      "question_id": "sleeps_with_watch",
+      "type": "S",
+      "value": "always"
+    },
+    {
+      "question_id": "carries_phone",
+      "type": "S",
+      "value": "always"
+    },
+    {
+      "question_id": "confounders",
+      "type": "C",
+      "text": "Exam periods and night shifts at the bar change my sleep."
+    },
+    {
+      "question_id": "substances",
+      "type": "S+F",
+      "value": [
+        "caffeine"
+      ],
+      "text": "Four or five cups of coffee a day."
+    },
+    {
+      "question_id": "age",
+      "type": "S",
+      "value": 24
+    },
+    {
+      "question_id": "bipolar_type",
+      "type": "S",
+      "value": "bipolar_1"
+    },
+    {
+      "question_id": "communication_style",
+      "type": "S+F",
+      "value": "direct"
+    },
+    {
+      "question_id": "show_data",
+      "type": "S",
+      "value": "yes"
+    },
+    {
+      "question_id": "follow_up",
+      "type": "S",
+      "value": "yes"
+    },
+    {
+      "question_id": "helpers",
+      "type": "C",
+      "text": "Talking to my sister and going for a run."
+    }
+  ]
+}

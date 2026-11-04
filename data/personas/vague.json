@@ -1,0 +1,109 @@
+{
+  "name": "vague",
+  "description": "Mostly 'not sure' or very short answers, some in Danish; several questions skipped. Should fall back to population defaults.",
+  "answers": [
+    {
+      "question_id": "typical_bedtime",
+      "type": "S",
+      "value": "23:30"
+    },
+    {
+      "question_id": "sleep_variation",
+      "type": "S+F",
+      "value": "not_sure"
+    },
+    {
+      "question_id": "activity_level",
+      "type": "S+F",
+      "value": "not_sure"
+    },
+    {
+      "question_id": "weekday_weekend",
+      "type": "C",
+      "text": "I don't really know."
+    },
+    {
+      "question_id": "early_signs_depression",
+      "type": "C",
+      "text": "Jeg ved det ikke rigtig. Måske sover jeg lidt mere."
+    },
+    {
+      "question_id": "early_signs_mania",
+      "type": "C",
+      "text": "Not sure, it's hard to say. Maybe I feel a bit different."
+    },
+    {
+      "question_id": "first_signs",
+      "type": "C+F",
+      "text": "Don't know."
+    },
+    {
+      "question_id": "onset_speed",
+      "type": "S+F",
+      "value": "not_sure"
+    },
+    {
+      "question_id": "device_use_high",
+      "type": "C",
+      "text": "No idea."
+    },
+    {
+      "question_id": "current_mood",
+      "type": "S+F",
+      "value": "not_sure"
+    },
+    {
+      "question_id": "treatment",
+      "type": "S+F",
+      "value": "not_sure"
+    },
+    {
+      "question_id": "wears_watch_daily",
+      "type": "S",
+      "value": "mostly"
+    },
+    {
+      "question_id": "sleeps_with_watch",
+      "type": "S",
+      "value": "sometimes"
+    },
+    {
+      "question_id": "carries_phone",
+      "type": "S",
+      "value": "always"
+    },
+    {
+      "question_id": "substances",
+      "type": "S+F",
+      "value": [
+        "alcohol",
+        "nicotine"
+      ]
+    },
+    {
+      "question_id": "age",
+      "type": "S",
+      "value": 45
+    },
+    {
+      "question_id": "bipolar_type",
+      "type": "S",
+      "value": "not_sure"
+    },
+    {
+      "question_id": "communication_style",
+      "type": "S+F",
+      "value": "brief"
+    },
+    {
+      "question_id": "show_data",
+      "type": "S",
+      "value": "no"
+    },
+    {
+      "question_id": "follow_up",
+      "type": "S",
+      "value": "no"
+    }
+  ]
+}

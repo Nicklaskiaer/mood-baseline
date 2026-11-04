@@ -1,0 +1,66 @@
+# Hand-written answers for the scorer separation test.
+# set -> feature -> high: [[answer, expected direction]], low: [answers that should not score high]
+# Low answers deliberately describe *neighbouring* features, to catch leakage between them.
+# The mania and depression sets use the same sentences, so behaviour features are tested once.
+
+mania:
+  sleep_duration:
+    high: [["I only sleep three or four hours a night.", -1],
+           ["I sleep eleven or twelve hours every night.", 1],
+           ["Jeg sover meget mindre end normalt.", -1]]
+    low: ["I walk much more than usual.", "I talk faster and have lots of ideas."]
+  sleep_onset:
+    high: [["I go to bed very late, often after three.", 1],
+           ["I go to bed really early, right after dinner.", -1],
+           ["Jeg går sent i seng.", 1]]
+    low: ["I sleep much less than usual.", "I sleep much more than usual.", "I walk around much more."]
+  wake_time:
+    high: [["I stay in bed until noon.", 1],
+           ["I wake up at four in the morning and can't fall asleep again.", -1]]
+    low: ["I go out much more than usual.", "I talk faster and have lots of ideas."]
+  night_awakenings:
+    high: [["I wake up several times every night.", 1],
+           ["My sleep gets broken and I keep waking up during the night.", 1]]
+    low: ["I walk a lot more during the day.", "I go out more with friends."]
+  sleep_variability:
+    high: [["My bedtime is completely different from night to night.", 1],
+           ["Some nights I go to bed at ten, other nights at four.", 1]]
+    low: ["I walk much less than usual.", "I stay at home more."]
+  steps:
+    high: [["I walk everywhere and I can't sit still.", 1],
+           ["I barely move and stay on the sofa all day.", -1]]
+    low: ["I go to sleep later.", "I have trouble falling asleep."]
+  activity_timing:
+    high: [["I go running in the middle of the night.", 1],
+           ["I'm most active late in the evening.", 1]]
+    low: ["I sleep longer than usual.", "I feel sad and empty."]
+  activity_variability:
+    high: [["Some days I do a lot, other days I do nothing at all.", 1],
+           ["My activity goes up and down a lot from one day to the next.", 1]]
+    low: ["I sleep less.", "I go to bed late."]
+  distance:
+    high: [["I travel around the city all day.", 1],
+           ["I don't leave my apartment for days.", -1]]
+    low: ["I sleep more.", "I wake up at night."]
+  watch_wear_hours:
+    high: [["I forget to charge my watch and stop wearing it.", -1],
+           ["I don't bother putting my watch on.", -1]]
+    low: ["My watch use doesn't change.", "I check my phone more often."]
+  watch_worn_at_night:
+    high: [["I take the watch off at night.", -1]]
+    low: ["My watch use doesn't change.", "I check my phone more often."]
+
+weekend:
+  sleep_onset:
+    high: [["On weekends I go to bed much later.", 1]]
+    low: ["My weekends are the same as weekdays.", "There's no real difference between weekdays and weekends."]
+  wake_time:
+    high: [["I sleep in until eleven on weekends.", 1]]
+    low: ["My weekends are the same as weekdays.", "There's no real difference between weekdays and weekends."]
+  sleep_duration:
+    high: [["I sleep a couple of hours longer on Saturdays and Sundays.", 1]]
+    low: ["My weekends are the same as weekdays.", "There's no real difference between weekdays and weekends."]
+  steps:
+    high: [["I walk much less on weekends.", -1], ["I go hiking on weekends, so I walk a lot more.", 1]]
+    low: ["My weekends are the same as weekdays.", "There's no real difference between weekdays and weekends."]
+

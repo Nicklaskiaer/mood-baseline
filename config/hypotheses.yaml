@@ -1,0 +1,75 @@
+# NLI hypotheses: set -> feature -> {up, down}. One short sentence per direction.
+#
+# Written in the first person, like the answers, which helps the NLI model.
+# Concrete wording works better than "... than usual" comparisons: with comparisons the
+# model treats any sleep change as evidence for every sleep feature (found in the separation tests).
+# mania / depression: the state comes from the question ("when you feel high ..."), so the
+#   sentences do not name it. Naming the state does not work: the model mixes up high and low
+#   periods (found in the separation tests), so every sensitivity question is asked per state instead.
+# weekend: the weekday -> weekend difference. "On weekends I ..." works; "... than on weekdays"
+#   comparisons confuse the model.
+# Known weakness: clock times ("until four in the morning") are handled poorly; plain words work.
+
+mania: &behaviour
+  sleep_duration:
+    up: "I sleep much more than usual."
+    down: "I sleep much less than usual."
+  sleep_onset:
+    up: "I go to sleep late at night."
+    down: "I go to sleep early in the evening."
+  wake_time:
+    up: "I stay in bed late in the morning."
+    down: "I wake up very early in the morning."
+  night_awakenings:
+    up: "I wake up many times during the night."
+    down: "I sleep through the night without waking up."
+  sleep_variability:
+    up: "I go to bed at a different time every night."
+    down: "I go to bed at the same time every night."
+  steps:
+    up: "I walk and move around much more than usual."
+    down: "I walk and move around much less than usual."
+  activity_timing:
+    up: "I am active late in the evening or at night."
+    down: "I am active early in the morning."
+  activity_variability:
+    up: "My activity level changes a lot from day to day."
+    down: "My activity level is the same every day."
+  distance:
+    up: "I go out and travel around much more than usual."
+    down: "I stay at home much more than usual."
+  watch_wear_hours:
+    up: "I start wearing my watch more."   # "all the time" was entailed by "my watch use does not change"
+    down: "I do not wear my watch."
+  watch_worn_at_night:
+    up: "I keep my watch on at night."
+    down: "I take my watch off at night."
+
+depression: *behaviour   # same sentences; the question decides the state
+
+weekend:
+  sleep_onset:
+    up: "On weekends I go to bed late."
+    down: "On weekends I go to bed early."
+  wake_time:
+    up: "On weekends I get up late."
+    down: "On weekends I get up early."
+  sleep_duration:
+    up: "On weekends I sleep longer."
+    down: "On weekends I sleep less."
+  steps:
+    up: "On weekends I walk a lot."
+    down: "On weekends I walk very little."
+
+# first_signs: which features change first. Direction-free ("any"), because answers
+#   like "my sleep changes first" rarely give one. The boost applies to both states.
+first_signs:
+  sleep_duration: {any: "How much I sleep changes first."}
+  sleep_onset: {any: "My bedtime changes first."}
+  wake_time: {any: "The time I wake up changes first."}
+  night_awakenings: {any: "Waking up during the night is the first sign."}
+  sleep_variability: {any: "My sleep schedule becoming irregular is the first sign."}
+  steps: {any: "How much I move around changes first."}
+  activity_timing: {any: "The time of day I am active changes first."}
+  activity_variability: {any: "My activity becoming irregular is the first sign."}
+  distance: {any: "How much I go out changes first."}

@@ -1,0 +1,184 @@
+# Mood Baseline MVP: every tunable number. Validated by src/pipeline/config.py (unknown keys fail).
+#
+# Sections, in pipeline order:
+#   data        where the raw export is, onboarding date, cleaning
+#   features    daily feature extraction and validity rules
+#   onboarding  how answers become priors (reliability, weekend gap)
+#   scoring     local NLI model for free-text answers
+#   baseline    self-report / sensor blend (k, lambda, day weights)
+#   deviation   sensitivities, tolerance bands, daily scores D
+#   alerts      smoothing, persistence, cooldown
+#   simulation  evaluation: injected episodes, confounders, calibration
+# Other config files: questions.yaml (question bank), hypotheses.yaml (NLI sentences),
+# population_priors.yaml (fallbacks), messages.yaml (notification templates).
+# Why each value was chosen: PLAN.md (§6 defaults, phase log for later decisions).
+
+# ------------------------------------------------------------------------------ data
+data:
+  raw_path: data/raw/health_data.csv            # flattened Apple Health export, read-only
+  features_path: data/processed/features.parquet
+  figures_dir: outputs/figures                  # outputs/ (alerts, metrics, ...) is its parent
+  # First day after onboarding. Records before it are discarded: no pre-onboarding history.
+  # Start of the first long, well-worn stretch in the export (PLAN.md §2).
+  onboarding_date: 2023-03-26
+  # Raw sourceName substring -> device label. Only the labels reach processed data (no names).
+  source_map:
+    Zepp: watch
+    iPhone: phone
+  heart_rate_valid_bpm: [25, 250]   # outside this = sensor error
+  # Watch steps come in 10-min blocks; longer records overlapping other records are workout
+  # summaries that duplicate those blocks and are dropped.
+  step_block_max_s: 600
+
+# ------------------------------------------------------------------------------ features
+features:
+  weekend_days: [5, 6]              # Mon = 0. The night ending Sat/Sun (Fri/Sat night) is a weekend night.
+
+  wear:                             # wear is detected from heart-rate samples
+    max_gap_min: 10                 # samples <= this far apart count as continuous wear
+    night_window: ["22:00", "10:00"]  # previous evening -> morning of the day
+    min_night_wear_h: 4             # watch_worn_at_night; also required for a valid night
+    min_day_wear_h: 10              # valid activity day (the median worn day is ~10 h)
+
+  sleep:
+    merge_gap_min: 90               # asleep segments closer than this form one session
+    night_onset_window: ["18:00", "08:00"]  # sessions starting outside this are naps (ignored)
+    min_main_session_h: 3           # a valid night needs one session at least this long
+    awakening_min_gap_min: 1        # gap between asleep segments that counts as an awakening
+
+  activity:
+    phone_carried_min_steps: 100    # phone steps/day needed to trust phone distance
+
+  rolling:                          # sleep_variability, activity_variability
+    window_days: 7
+    min_valid_days: 4               # rolling SD only with this many valid days in the window
+
+# ------------------------------------------------------------------------------ onboarding
+onboarding:
+  # r_q: item reliability by question type. Structured answers are least ambiguous;
+  # free text passes through an imperfect NLI step.
+  reliability: {"S": 1.0, "S+F": 0.9, "C+F": 0.8, "C": 0.7}
+  # "Which signs appear first": features with a >= this get the first-signs boost.
+  first_signs_min_a: 0.5
+  # Weekday/weekend answer: weekend_gap = (p_up - p_down) * max gap.
+  # Units: sleep_onset/wake_time min, sleep_duration h, steps steps/day.
+  weekend_max_gap: {sleep_onset: 90, wake_time: 120, sleep_duration: 1.5, steps: 2500}
+
+# ------------------------------------------------------------------------------ scoring
+scoring:
+  model: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli   # runs locally; multilingual (Danish + English)
+  device: cpu                       # cpu keeps results bit-for-bit reproducible
+  # Load from the local cache only, so scoring never touches the network.
+  # Download once with: python -m pipeline download-model
+  local_files_only: true
+  batch_size: 32
+  # Scorer sanity test: mean a of clearly-high minus clearly-low answers, per feature.
+  separation_margin: 0.3
+
+# ------------------------------------------------------------------------------ baseline
+baseline:
+  # k_f = k_base,f * r_q * c_q: how many days of data the self-report is worth.
+  k_base: {sleep_onset: 10, wake_time: 10, sleep_duration: 7, sleep_variability: 5, steps: 3}
+  k_base_default: 3                 # features not listed above
+  population_reliability: 0.5      # r for population fallbacks: trusted less than any answer
+  lambda_min: 0.1                  # self-report share never drops below this (0 = may vanish)
+  include_mean_uncertainty: true   # sigma_eff^2 = sigma^2 * (1 + 1 / (k + n_eff))
+  min_answer_confidence: 0.2       # answers below this fall back to the population prior
+  substance_sd_factor: 1.25        # starting SD x this per substance affecting the feature ...
+  substance_sd_cap: 1.5            # ... capped at this factor
+  # Low expected adherence keeps self-report weighted longer (wears_watch_daily answer).
+  wear_k_multiplier: {always: 1.0, mostly: 1.0, sometimes: 1.5, never: 2.0}
+  # Day weights v_d = wear_d * state_d * context_d (wear_d = the feature group's valid flag).
+  weight_reported_episode: 0.2     # mood at onboarding not stable (first days), or a confirmed alert
+  reported_episode_days: 14
+  weight_confounder: 0.3           # days tagged with a known confounder
+  weight_treatment_settling: 0.5   # after a recent treatment change ...
+  treatment_settling_days: 28      # ... for this many days
+  min_days_for_spread: 5           # sensor SD unreliable before this many valid days (SR SD used)
+  sensor_only_warmup_days: 7       # sensor-only ablation: no baseline before this many valid days
+
+# ------------------------------------------------------------------------------ deviation
+deviation:
+  tau_min: 1.5                     # tolerance band (SDs) for the most sensitive features ...
+  tau_max: 3.0                     # ... and insensitive ones: tau = tau_max - (tau_max - tau_min) * w
+  first_signs_boost: 1.5           # w x this for first-appearing features, capped at 1
+  # w_f = sum(r_q c_q a_q) / sum(r_q c_q), c_q = the answer's overall confidence.
+  # Below this total, the population sensitivity is used.
+  min_total_confidence: 0.3
+  min_direction_confidence: 0.2    # a feature's |p_up - p_down| below this -> population direction
+  excess_cap: 4.0                  # cap on s*z - tau per feature, so one data glitch cannot dominate
+  min_available_weight: 0.3        # D needs this share of the state's w observed that day
+  # Watch-wear features add to D but cannot produce it alone (the share above counts sleep,
+  # activity and phone features only); otherwise not wearing the watch triggers weekly alerts.
+  adherence_needs_behaviour: true
+  sensitivity_off_w: 0.5           # ablation "sensitivity off": every feature gets this w
+  k_w: 2                           # confirmed episodes: w(m) = (k_w * w_SR + m * w_hat) / (k_w + m)
+
+# ------------------------------------------------------------------------------ alerts
+alerts:
+  # Calibrated on unmodified data: lowest value with <= 1 false alert / 30 days for every persona
+  # (python -m pipeline evaluate checks this and stops if it no longer holds).
+  threshold: 0.2
+  default_onset_speed: slow        # "how quickly do changes develop" unanswered: fewer false alarms
+  fast: {alpha: 0.5, k: 2, n: 3, cooldown_days: 7}     # onset over hours/days: 2 of the last 3 days
+  slow: {alpha: 0.25, k: 4, n: 7, cooldown_days: 14}   # onset over weeks: 4 of the last 7 days
+  top_features: 3                  # features named per alert
+  # Off (brief): tagged confounder days only get a low baseline weight. On: they also cannot count
+  # towards an alert. Open decision for the group; on would also hide an episode in a tagged week.
+  suppress_tagged_days: false
+
+# ------------------------------------------------------------------------------ simulation
+simulation:
+  seed: 42
+  # Injected events, on valid days only. Changes: add (feature units) or mul (factor).
+  # Intensity ramps in linearly: day d of the event gets min(1, (d + 1) / (ramp_days + 1)).
+  events:
+    mania:                         # brief: sleep -2 h, onset +90 min, steps +40 %, 5-10 days
+      duration_days: [5, 10]
+      ramp_days: 2
+      changes:
+        sleep_duration: {add: -2.0}
+        sleep_onset: {add: 90}
+        wake_time: {add: -30}      # keeps wake = onset + duration (+90 min - 120 min)
+        steps: {mul: 1.4}
+        distance: {mul: 1.4}
+    depression:                    # brief: sleep +1.5 h, steps -50 %, later wake, 10-21 days
+      duration_days: [10, 21]
+      ramp_days: 3
+      changes:
+        sleep_duration: {add: 1.5}
+        wake_time: {add: 90}       # onset unchanged (+90 min wake - 90 min longer sleep)
+        steps: {mul: 0.5}
+        distance: {mul: 0.5}
+    travel:                        # confounder: later rhythm, more walking and travel
+      duration_days: [7, 7]
+      ramp_days: 0
+      changes:
+        sleep_onset: {add: 120}
+        wake_time: {add: 120}
+        activity_timing: {add: 2}
+        steps: {mul: 1.3}
+        distance: {mul: 3.0}
+    exam:                          # confounder: short late nights, more sitting
+      duration_days: [7, 7]
+      ramp_days: 0
+      changes:
+        sleep_duration: {add: -1.5}
+        sleep_onset: {add: 60}
+        wake_time: {add: -30}
+        steps: {mul: 0.7}
+        distance: {mul: 0.7}
+  episode_types: [mania, depression]
+  confounder_types: [travel, exam]
+  start_days: [3, 14, 60]          # days after onboarding (brief)
+  confounder_start_days: [14, 60]
+  repeats: 5                       # seeded repeats per cell (random duration, start jitter)
+  start_jitter_days: 2
+  # Events move forward (at most max_shift_days) until >= min_valid_share of their days have sleep
+  # and activity data; otherwise day-60 events land in a watch sync gap and measure the gap.
+  min_valid_share: 0.6
+  max_shift_days: 30
+  detection_grace_days: 7          # an alert up to this long after the end still counts
+  post_days: 21                    # each trial's replay stops this long after the event
+  calibration_grid: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0]
+  target_false_alerts_per_30d: 1.0

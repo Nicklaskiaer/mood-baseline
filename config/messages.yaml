@@ -1,0 +1,87 @@
+# Notification templates. Messages describe changes from the person's own baseline and
+# invite reflection. They never name a state or diagnose (MDR / wording rules in the brief):
+# every generated message is checked against `forbidden_words` and rejected if one appears.
+# {helpers} is the person's own answer, quoted as written (it is in their voice: "my sister").
+
+forbidden_words: [mania, manic, hypomania, hypomanic, depression, depressed, depressive, bipolar,
+                  episode, diagnosis, diagnose, disorder, relapse, symptom, illness, unwell]
+
+default_tone: gentle
+
+tones:
+  direct:
+    opener: "Your routine has changed over the last {window} days:"
+    suggestion: "You told us this usually helps: “{helpers}”"
+    no_helpers: "It might help to talk to someone you trust."
+    question: "Does this match how you've been feeling?"
+  gentle:
+    opener: "Hi, we've noticed a few changes in your routine over the last {window} days and wanted to check in."
+    suggestion: "You mentioned that this often helps: “{helpers}” Maybe it's worth a thought?"
+    no_helpers: "If it feels right, it could help to talk to someone you trust."
+    question: "How does this fit with how you've been feeling lately?"
+  brief:
+    opener: "Changes in the last {window} days:"
+    suggestion: "What helps you: “{helpers}”"
+    no_helpers: ""
+    question: "Does this match how you feel?"
+
+# How each feature is measured and phrased. kind decides number formatting:
+#   hours (h) | clock_after_18 / clock_after_00 (minutes -> HH:MM) | count | steps | km | share
+# {amount} = size of the change, {value} = recent level, {usual} = baseline. Numbers only appear
+# in the `data` variant, used when the person wants to see underlying data.
+features:
+  sleep_duration:
+    kind: hours
+    unit_days: nights
+    up: {plain: "you've slept more than usual", data: "you've slept about {amount} more than usual ({value} vs. your usual {usual})"}
+    down: {plain: "you've slept less than usual", data: "you've slept about {amount} less than usual ({value} vs. your usual {usual})"}
+  sleep_onset:
+    kind: clock_after_18
+    unit_days: nights
+    up: {plain: "you've gone to sleep later than usual", data: "you've gone to sleep about {amount} later than usual (around {value} vs. your usual {usual})"}
+    down: {plain: "you've gone to sleep earlier than usual", data: "you've gone to sleep about {amount} earlier than usual (around {value} vs. your usual {usual})"}
+  wake_time:
+    kind: clock_after_00
+    unit_days: mornings
+    up: {plain: "you've woken up later than usual", data: "you've woken up about {amount} later than usual (around {value} vs. your usual {usual})"}
+    down: {plain: "you've woken up earlier than usual", data: "you've woken up about {amount} earlier than usual (around {value} vs. your usual {usual})"}
+  night_awakenings:
+    kind: count
+    unit_days: nights
+    up: {plain: "you've woken up more often during the night", data: "you've woken up more often during the night ({value} times vs. your usual {usual})"}
+    down: {plain: "you've woken up less often during the night", data: "you've woken up less often during the night ({value} times vs. your usual {usual})"}
+  sleep_variability:
+    kind: minutes
+    unit_days: nights
+    up: {plain: "your bedtime has varied more than usual", data: "your bedtime has varied more than usual (by about {value} vs. your usual {usual})"}
+    down: {plain: "your bedtime has been more regular than usual", data: "your bedtime has been more regular than usual (varying by about {value} vs. your usual {usual})"}
+  steps:
+    kind: steps
+    unit_days: days
+    up: {plain: "you've been moving around more than usual", data: "you've walked about {amount} more steps a day than usual ({value} vs. your usual {usual})"}
+    down: {plain: "you've been moving around less than usual", data: "you've walked about {amount} fewer steps a day than usual ({value} vs. your usual {usual})"}
+  activity_timing:
+    kind: hour
+    unit_days: days
+    up: {plain: "you've been active later in the day than usual", data: "you've been active later in the day than usual (around {value} vs. your usual {usual})"}
+    down: {plain: "you've been active earlier in the day than usual", data: "you've been active earlier in the day than usual (around {value} vs. your usual {usual})"}
+  activity_variability:
+    kind: steps
+    unit_days: days
+    up: {plain: "your activity has changed more from day to day than usual", data: "your activity has changed more from day to day than usual"}
+    down: {plain: "your activity has been more even from day to day than usual", data: "your activity has been more even from day to day than usual"}
+  distance:
+    kind: km
+    unit_days: days
+    up: {plain: "you've been out and about more than usual", data: "you've been out and about more than usual ({value} a day vs. your usual {usual})"}
+    down: {plain: "you've been out and about less than usual", data: "you've been out and about less than usual ({value} a day vs. your usual {usual})"}
+  watch_wear_hours:
+    kind: hours
+    unit_days: days
+    up: {plain: "you've worn your watch more than usual", data: "you've worn your watch more than usual ({value} a day vs. your usual {usual})"}
+    down: {plain: "you've worn your watch less than usual", data: "you've worn your watch less than usual ({value} a day vs. your usual {usual})"}
+  watch_worn_at_night:
+    kind: share
+    unit_days: nights
+    up: {plain: "you've kept your watch on at night more than usual", data: "you've kept your watch on at night more than usual"}
+    down: {plain: "you've taken your watch off at night more than usual", data: "you've taken your watch off at night more than usual"}
