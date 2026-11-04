@@ -123,9 +123,10 @@ alerts:
   fast: {alpha: 0.5, k: 2, n: 3, cooldown_days: 7}     # onset over hours/days: 2 of the last 3 days
   slow: {alpha: 0.25, k: 4, n: 7, cooldown_days: 14}   # onset over weeks: 4 of the last 7 days
   top_features: 3                  # features named per alert
-  # Off (brief): tagged confounder days only get a low baseline weight. On: they also cannot count
-  # towards an alert. Open decision for the group; on would also hide an episode in a tagged week.
-  suppress_tagged_days: false
+  # On (group decision, 2026-11-04): days tagged with a known confounder (exam, travel, ...) cannot
+  # count towards an alert or fire one, on top of their low baseline weight (brief). Trade-off: a
+  # real episode during a tagged week is hidden too. Off = brief behaviour (baseline weight only).
+  suppress_tagged_days: true
 
 # ------------------------------------------------------------------------------ simulation
 simulation:

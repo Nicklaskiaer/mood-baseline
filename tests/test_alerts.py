@@ -97,3 +97,15 @@ def test_confirmed_episode_only_affects_later_days(cfg, bank, pop):
     cut = df.index[16]
     assert base.scored.loc[:cut].equals(upd.scored.loc[:cut])          # nothing changes up to confirmation
     assert upd.sensitivities["mania"]["steps"].w > base.sensitivities["mania"]["steps"].w
+
+
+def test_tagged_days_cannot_fire_or_count(cfg):
+    sp = cfg.alerts.fast
+    raw = np.zeros(20)
+    raw[5:12] = 1.0
+    blocked = np.zeros(20, dtype=bool)
+    blocked[5:10] = True                                # tagged week covers most of the run
+    fired = alert_days(raw, ewma(raw, sp.alpha, sp.n), cfg.alerts.threshold, sp, blocked).nonzero()[0]
+    assert all(not blocked[t] for t in fired)
+    assert fired[0] == 11                               # needs 2 untagged days above threshold (10, 11)
+    assert cfg.alerts.suppress_tagged_days              # on by default (group decision)

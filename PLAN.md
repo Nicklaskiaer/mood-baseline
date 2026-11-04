@@ -324,3 +324,7 @@ All tunable numbers go in `config/pipeline.yaml`, validated by a pydantic model 
   - **Contracts.** `profile_at(..., sens=...)` now fills `FeatureProfile.sensitivity`, so the contract carries w, s and τ per state, as in the brief.
   - **README:** purpose and non-diagnostic statement, setup, data format, commands, outputs, configs, tests, results in brief, limitations, open decisions, structure.
   - **Housekeeping:** the duplicate brief in the repo root was removed (identical to `docs/PROJECT_BRIEF.md`), and the first commit was made. Health data and outputs are git-ignored and not in the commit.
+- **Decision (2026-11-04, group): `alerts.suppress_tagged_days` turned on.** Days tagged with a known confounder now neither count towards persistence nor fire an alert, in addition to the brief's lower baseline weight.
+  - Effect in the Phase 5 evaluation (mean over personas): tagged exam weeks with an alert 20% → 0%, tagged travel weeks 90% → 20%. Untagged weeks and false alerts on unmodified data are unchanged.
+  - Accepted trade-off: a real episode during a tagged week is hidden.
+  - The evaluation still reports both variants: `blended` = suppression off, `blended + suppress tagged` = on.

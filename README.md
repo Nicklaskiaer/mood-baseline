@@ -128,7 +128,10 @@ the interpretation is in the Phase 5 entry of `PLAN.md`.
   episode is quickly absorbed into "normal". A biased self-report can also hide an episode that
   shifts in the same direction.
 - **Personalisation helps only when the episode matches what the person described.**
-- **Travel weeks look mania-like and often alert; exam weeks rarely do.**
+- **Travel weeks look mania-like and often alert; exam weeks rarely do.** Days the user tags as a
+  known confounder therefore cannot trigger alerts (`alerts.suppress_tagged_days: true`, a group
+  decision beyond the brief). This removes most confounder alerts, but it also hides a real episode
+  during a tagged week.
 
 **Limitations.**
 - One person's data, with synthetic personas whose answers do not describe that person.
@@ -139,9 +142,6 @@ the interpretation is in the Phase 5 entry of `PLAN.md`.
 
 ## Open decisions for the group
 
-- `alerts.suppress_tagged_days`: should days the user tagged as a known confounder (exam,
-  travel) also be blocked from alerting? Off by default, as in the brief. Turning it on removes
-  most confounder alerts, but would also hide a real episode during a tagged week.
 - Population priors and sensitivity fallbacks should be replaced with literature values before
   any claims are made.
 
