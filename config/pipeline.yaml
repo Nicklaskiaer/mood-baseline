@@ -115,6 +115,11 @@ deviation:
   # Watch-wear features add to D but cannot produce it alone (the share above counts sleep,
   # activity and phone features only); otherwise not wearing the watch triggers weekly alerts.
   adherence_needs_behaviour: true
+  # Off (2026-11-11): watch-wear features stay out of D and out of alert explanations. On the
+  # real data they led 13 of 27 alerts ("you've worn your watch less"), mostly charging or
+  # forgetting, and less wear already shows up as fewer steps. On = brief behaviour (device-use
+  # answers set w for watch wear).
+  adherence_in_score: false
   sensitivity_off_w: 0.5           # ablation "sensitivity off": every feature gets this w
   k_w: 2                           # confirmed episodes: w(m) = (k_w * w_SR + m * w_hat) / (k_w + m)
 
@@ -122,7 +127,7 @@ deviation:
 alerts:
   # Calibrated on unmodified data: lowest value with <= 1 false alert / 30 days for every persona
   # (python -m pipeline evaluate checks this and stops if it no longer holds).
-  threshold: 0.2
+  threshold: 0.15
   default_onset_speed: slow        # "how quickly do changes develop" unanswered: fewer false alarms
   fast: {alpha: 0.5, k: 2, n: 3, cooldown_days: 7}     # onset over hours/days: 2 of the last 3 days
   slow: {alpha: 0.25, k: 4, n: 7, cooldown_days: 14}   # onset over weeks: 4 of the last 7 days

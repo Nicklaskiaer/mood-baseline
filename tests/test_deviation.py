@@ -9,6 +9,7 @@ import pytest
 from pipeline.baseline import baseline_history, combine, load_population_priors, self_report_parts
 from pipeline.contracts import FEATURES, GROUPS, Score
 from pipeline.deviation import (
+    in_score,
     Sensitivity,
     apply_episode_updates,
     daily_scores,
@@ -146,7 +147,7 @@ def test_score_formula_and_cap(cfg, bank, pop):
     t = 30
     contribs = {f: s[f"c_mania_{f}"].iloc[t] for f in FEATURES}
     assert contribs["sleep_duration"] == pytest.approx(sens["sleep_duration"].w * cfg.deviation.excess_cap)
-    expected = sum(np.nan_to_num(c) for c in contribs.values()) / sum(sens[f].w for f in FEATURES)
+    expected = sum(np.nan_to_num(c) for c in contribs.values()) / sum(sens[f].w for f in FEATURES if in_score(f, cfg))
     assert s["D_mania"].iloc[t] == pytest.approx(expected)
 
 
@@ -159,11 +160,36 @@ def test_missing_features_add_zero_but_stay_in_the_denominator(cfg, bank, pop):
     df.loc[df.index[30], "sleep_duration"] -= 4.0
     s = scores_for(df, onb, cfg, bank, pop)
     sens = sensitivities(onb, bank, cfg, pop)["mania"]
-    expected = s["c_mania_sleep_duration"].iloc[30] / sum(sens[f].w for f in FEATURES)
+    expected = s["c_mania_sleep_duration"].iloc[30] / sum(sens[f].w for f in FEATURES if in_score(f, cfg))
     assert s["D_mania"].iloc[30] == pytest.approx(expected)
 
 
+def with_wear_in_score(cfg, on: bool):
+    return cfg.model_copy(update={"deviation": cfg.deviation.model_copy(update={"adherence_in_score": on})})
+
+
+def test_watch_wear_out_of_score_adds_nothing(cfg, bank, pop):
+    c = with_wear_in_score(cfg, False)
+    onb = onboarding()
+    df = neutral_features(onb, c, bank, pop)
+    df.loc[df.index[30], "watch_wear_hours"] = 0.0         # watch barely worn, everything else normal
+    s = scores_for(df, onb, c, bank, pop)
+    assert s["z_watch_wear_hours"].iloc[30] < 0             # still measured ...
+    assert s["D_depression"].iloc[30] == 0 and s["D_mania"].iloc[30] == 0   # ... but not scored
+    assert s["c_depression_watch_wear_hours"].isna().all()
+
+
+def test_watch_wear_in_score_is_brief_behaviour(cfg, bank, pop):
+    c = with_wear_in_score(cfg, True)
+    onb = onboarding()
+    df = neutral_features(onb, c, bank, pop)
+    df.loc[df.index[30], "watch_wear_hours"] = 0.0
+    s = scores_for(df, onb, c, bank, pop)
+    assert s["D_depression"].iloc[30] > 0
+
+
 def test_watch_wear_alone_produces_no_score(cfg, bank, pop):
+    cfg = with_wear_in_score(cfg, True)
     onb = onboarding()
     df = neutral_features(onb, cfg, bank, pop)
     for g in ("sleep", "activity", "mobility"):

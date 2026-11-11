@@ -5,6 +5,7 @@
     tau_f   = tau_max - (tau_max - tau_min) * w_f
     D_t^S   = sum_f w_f * min(cap, max(0, s_f z_{f,t} - tau_f)) / sum_f w_f   (all enabled features;
               a feature missing that day adds 0, as in the brief; D is None if < min_available_weight observed)
+Watch-wear (adherence) features are left out of D unless `deviation.adherence_in_score` is on.
 
 c_q is the answer's overall confidence (how definite it was), not the per-feature c: a clear
 answer that does not mention a feature is evidence the feature is *not* sensitive, and must
@@ -120,6 +121,11 @@ def apply_episode_updates(sens: dict[str, dict[str, Sensitivity]], scores: pd.Da
 
 # ---------------------------------------------------------------- daily scores
 
+def in_score(feature: str, cfg: PipelineConfig) -> bool:
+    """Watch-wear features enter D only if `adherence_in_score` is on (brief behaviour)."""
+    return cfg.deviation.adherence_in_score or FEATURE_GROUPS[feature] != "adherence"
+
+
 def baseline_for_days(df: pd.DataFrame, combined: pd.DataFrame) -> pd.DataFrame:
     """Wide mu / sigma_eff / enabled per feature, using each day's own day type."""
     days = df[["day_type"]].reset_index()
@@ -154,6 +160,10 @@ def daily_scores(df: pd.DataFrame, combined: pd.DataFrame, sens: dict[str, dict[
         for f in FEATURES:
             sv = sens[state][f]
             z = np.asarray(cols[f"z_{f}"], dtype=float)
+            if not in_score(f, cfg):   # z is still computed and stored, but adds nothing to D
+                cols[f"c_{state}_{f}"] = np.full(n, np.nan)
+                cols[f"exceed_{state}_{f}"] = np.zeros(n, dtype=bool)
+                continue
             excess = np.minimum(d.excess_cap, np.maximum(0.0, sv.s * z - sv.tau))
             contrib = np.where(np.isnan(z), np.nan, sv.w * excess)
             cols[f"c_{state}_{f}"] = contrib

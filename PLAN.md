@@ -341,3 +341,16 @@ All tunable numbers go in `config/pipeline.yaml`, validated by a pydantic model 
 
   - **No overall gain, so the default stays 0.** The robust median barely moves during a 5–21-day episode, and alerts fire after a median of 5 days, before the episode could be absorbed. So absorption is not what limits detection. The delay mainly keeps the baseline young (wide self-report spread) for longer, which costs detection at day 14 (activity_sensitive mania-like 0.40 → 0.13). Sensor-only drops from 0.53 to 0.39 / 0.28 because its warm-up starts later.
   - This corrects finding 2 of Phase 5: early misses come mainly from the wide early spread, not from the episode entering the baseline. The switch stays for longer episodes or a faster-adapting baseline (e.g. a rolling window), where absorption would matter more.
+- **Decision (2026-11-11): watch wear out of the score (`deviation.adherence_in_score: false`), threshold re-calibrated to 0.15.**
+  - Why: on the real data, watch wear was the top reason in 13 of 27 alerts ("you've worn your watch less"). That is mostly charging or forgetting, and less wear already shows as fewer steps. `watch_wear_hours` and `watch_worn_at_night` are still computed, stored and given a baseline and z, but add nothing to D and never appear in a message. On = brief behaviour.
+  - The calibration rule (lowest threshold with ≤ 1 false alert / 30 observed days for every persona) now gives **0.15** instead of 0.2, with sleep_sensitive binding at 0.93.
+  - Effect (blended, sensitivity on, same seeded episodes):
+
+    | setting | detection | day 3 | day 14 | day ~65–70 | alerts on real data |
+    | --- | --- | --- | --- | --- | --- |
+    | wear in, 0.2 (before) | 0.32 | 0.07 | 0.40 | 0.50 | 27 |
+    | wear out, 0.2 | 0.32 | 0.17 | 0.30 | 0.50 | 11 |
+    | **wear out, 0.15 (new)** | **0.46** | 0.27 | 0.53 | 0.57 | 18 |
+
+  - Trade-offs: wrong-state alerts during episodes rise from 6% to 13% of trials. activity_sensitive's depression-like detection is 0.13 (was 0.20); its "I don't put my watch on when I'm down" answer no longer counts. None of the 18 alerts names watch wear. 2 days (sleep_sensitive) still get both a mania-like and a depression-like alert: open issue.
+  - The "device use" questions still feed w for watch wear, which only matters when the switch is on.

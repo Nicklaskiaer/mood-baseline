@@ -113,6 +113,7 @@ class DeviationConfig(_Strict):
     excess_cap: float = Field(gt=0)
     min_available_weight: float = Field(ge=0, le=1)
     adherence_needs_behaviour: bool
+    adherence_in_score: bool
     sensitivity_off_w: float = Field(ge=0, le=1)
     k_w: float = Field(gt=0)
 
