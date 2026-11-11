@@ -228,3 +228,41 @@ def test_phone_features_gated_by_carrying_answer(cfg, bank, pop):
     h = hist_for(features(3), onboarding(carries_phone="never"), cfg, bank, pop)
     assert not h.loc[h["feature"] == "distance", "enabled"].any()
     assert h.loc[h["feature"] == "steps", "enabled"].all()
+
+
+# ---------------------------------------------------------------- delayed baseline
+
+def with_delay(cfg, days):
+    return cfg.model_copy(update={"baseline": cfg.baseline.model_copy(update={"delay_days": days})})
+
+
+def test_delay_zero_uses_every_earlier_day(cfg, bank, pop):
+    h = hist_for(features(5), onboarding(SLEEP_ANSWER), with_delay(cfg, 0), bank, pop)
+    assert [row(h, START + timedelta(days=i))["n_days"] for i in range(5)] == [0, 1, 2, 3, 4]
+
+
+def test_delayed_baseline_ignores_the_last_delay_days(cfg, bank, pop):
+    delay = 7
+    c = with_delay(cfg, delay)
+    a = features(40)
+    b = a.copy()
+    b.loc[b.index[20]:, "sleep_duration"] = 3.0           # a change from day 20 onwards
+    ha, hb = (hist_for(x, onboarding(SLEEP_ANSWER), c, bank, pop) for x in (a, b))
+    # Day 20 + delay still has the pre-change baseline; the next day sees day 20.
+    last_unchanged = pd.Timestamp(START + timedelta(days=20 + delay))
+    pd.testing.assert_frame_equal(ha[ha["date"] <= last_unchanged].reset_index(drop=True),
+                                  hb[hb["date"] <= last_unchanged].reset_index(drop=True))
+    first_changed = last_unchanged + pd.Timedelta(days=1)
+    assert not ha[ha["date"] == first_changed].equals(hb[hb["date"] == first_changed])
+
+
+def test_delayed_baseline_counts_fewer_days(cfg, bank, pop):
+    df = features(30)
+    onb = onboarding(SLEEP_ANSWER)
+    h0, h7 = (hist_for(df, onb, with_delay(cfg, d), bank, pop) for d in (0, 7))
+    day = START + timedelta(days=29)
+    n0 = row(h0, day)["n_days"] + row(h0, day, day_type="weekend")["n_days"]
+    n7 = row(h7, day)["n_days"] + row(h7, day, day_type="weekend")["n_days"]
+    assert (n0, n7) == (29, 22)
+    assert row(h7, START + timedelta(days=7))["n_days"] == 0   # day 7 still pure self-report
+    assert row(h7, START + timedelta(days=8))["n_days"] == 1

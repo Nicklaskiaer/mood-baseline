@@ -98,6 +98,7 @@ class BaselineConfig(_Strict):
     treatment_settling_days: int = Field(ge=0)
     min_days_for_spread: int = Field(ge=2)
     sensor_only_warmup_days: int = Field(ge=1)
+    delay_days: int = Field(ge=0)
 
     def k_base_for(self, feature: str) -> float:
         return self.k_base.get(feature, self.k_base_default)

@@ -328,3 +328,16 @@ All tunable numbers go in `config/pipeline.yaml`, validated by a pydantic model 
   - Effect in the Phase 5 evaluation (mean over personas): tagged exam weeks with an alert 20% → 0%, tagged travel weeks 90% → 20%. Untagged weeks and false alerts on unmodified data are unchanged.
   - Accepted trade-off: a real episode during a tagged week is hidden.
   - The evaluation still reports both variants: `blended` = suppression off, `blended + suppress tagged` = on.
+- **Experiment (2026-11-11): delayed baseline (`baseline.delay_days`), kept at 0 (off).**
+  - Idea: a day joins the sensor baseline only `delay_days` days later, so an ongoing change is scored against the baseline from before it instead of being learned as normal.
+  - Built as a config switch in `baseline_history`; 0 is exactly the previous behaviour. Tests: the delayed baseline ignores the last `delay_days` days, and 0 uses every earlier day.
+  - Evaluated with delays of 0, 7 and 14 days (blended, sensitivity on, same seeded episodes). The calibrated threshold stays 0.2 for all three.
+
+    | delay | detection overall | start day 3 | day 14 | day ~65–70 | false alerts / 30 d (worst persona) |
+    | --- | --- | --- | --- | --- | --- |
+    | 0 | 0.32 | 0.07 | 0.40 | 0.50 | 0.87 |
+    | 7 | 0.32 | 0.17 | 0.30 | 0.50 | 0.73 |
+    | 14 | 0.28 | 0.17 | 0.13 | 0.53 | 0.87 |
+
+  - **No overall gain, so the default stays 0.** The robust median barely moves during a 5–21-day episode, and alerts fire after a median of 5 days, before the episode could be absorbed. So absorption is not what limits detection. The delay mainly keeps the baseline young (wide self-report spread) for longer, which costs detection at day 14 (activity_sensitive mania-like 0.40 → 0.13). Sensor-only drops from 0.53 to 0.39 / 0.28 because its warm-up starts later.
+  - This corrects finding 2 of Phase 5: early misses come mainly from the wide early spread, not from the episode entering the baseline. The switch stays for longer episodes or a faster-adapting baseline (e.g. a rolling window), where absorption would matter more.

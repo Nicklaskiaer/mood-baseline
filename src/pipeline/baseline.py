@@ -189,7 +189,8 @@ def sensor_part(x: np.ndarray, w: np.ndarray, cfg: BaselineConfig) -> SensorPart
 
 def baseline_history(df: pd.DataFrame, onb: OnboardingProfile, bank: QuestionBank, cfg: PipelineConfig,
                      pop: PopulationPriors, episode_dates: AbstractSet[date] = frozenset()) -> pd.DataFrame:
-    """One row per (date, feature, day type): SR part and sensor part from days *before* that date."""
+    """One row per (date, feature, day type): SR part and sensor part from days before that date,
+    excluding the last `delay_days` days (delayed baseline; 0 = every earlier day)."""
     sr = self_report_parts(onb, bank, cfg, pop)
     weights = day_weights(df, onb, cfg.baseline, episode_dates)
     seen: dict[tuple[str, str], tuple[list[float], list[float]]] = {
@@ -198,7 +199,22 @@ def baseline_history(df: pd.DataFrame, onb: OnboardingProfile, bank: QuestionBan
     enabled = {f: feature_enabled(f, onb) for f in FEATURES}
     sensor_cache: dict[tuple[str, str], SensorPart] = {}
     rows = []
-    for d in df.index:
+    delay = pd.Timedelta(days=cfg.baseline.delay_days)
+    dates = list(df.index)
+    added = 0   # dates[:added] are in the sensor part
+    for d in dates:
+        # Day e counts for day d only if e < d - delay_days: the profile never sees the last
+        # delay_days days before d, nor d itself.
+        while added < len(dates) and dates[added] < d - delay:
+            e = dates[added]
+            dt_e = df.at[e, "day_type"]
+            for f in FEATURES:
+                x, v = df.at[e, f], weights.at[e, f"v_{FEATURE_GROUPS[f]}"]
+                if v > 0 and pd.notna(x):
+                    seen[(f, dt_e)][0].append(float(x))
+                    seen[(f, dt_e)][1].append(float(v))
+                    sensor_cache.pop((f, dt_e), None)
+            added += 1
         for (f, dt), part in sr.items():
             if (f, dt) not in sensor_cache:
                 xs, ws = seen[(f, dt)]
@@ -206,14 +222,6 @@ def baseline_history(df: pd.DataFrame, onb: OnboardingProfile, bank: QuestionBan
             sp = sensor_cache[(f, dt)]
             rows.append((d, f, dt, enabled[f], part.sr, part.sr_sigma, part.k, part.source_mean,
                          part.source_sigma, sp.x_bar, sp.s, sp.n_eff, sp.n_days))
-        # Only now add day d, so day d's profile never sees day d.
-        dt = df.at[d, "day_type"]
-        for f in FEATURES:
-            x, v = df.at[d, f], weights.at[d, f"v_{FEATURE_GROUPS[f]}"]
-            if v > 0 and pd.notna(x):
-                seen[(f, dt)][0].append(float(x))
-                seen[(f, dt)][1].append(float(v))
-                sensor_cache.pop((f, dt), None)
     cols = ["date", "feature", "day_type", "enabled", "sr", "sr_sigma", "k", "source_mean", "source_sigma",
             "x_bar", "s", "n_eff", "n_days"]
     hist = pd.DataFrame(rows, columns=cols)

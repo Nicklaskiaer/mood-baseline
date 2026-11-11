@@ -96,6 +96,10 @@ baseline:
   treatment_settling_days: 28      # ... for this many days
   min_days_for_spread: 5           # sensor SD unreliable before this many valid days (SR SD used)
   sensor_only_warmup_days: 7       # sensor-only ablation: no baseline before this many valid days
+  # Delayed baseline: day d joins the sensor part only from day d + 1 + delay_days. An ongoing
+  # change is then scored against the baseline from before it, instead of being learned as
+  # normal while it develops. 0 = the brief's behaviour (day d counts from day d + 1).
+  delay_days: 0
 
 # ------------------------------------------------------------------------------ deviation
 deviation:
