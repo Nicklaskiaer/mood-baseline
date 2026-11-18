@@ -1,6 +1,7 @@
 # Population fallbacks, used when an answer is missing, "not sure", or below
 # baseline.min_answer_confidence. Hand-set for the MVP: rough adult values, NOT fitted
-# to any dataset. Replace with literature values before any claims are made.
+# to any dataset. Checked against the literature in docs/LITERATURE_PRIORS.md (overview:
+# docs/LITERATURE_STATUS.md); only the weekend gaps of the three sleep features were changed.
 
 age_groups:            # inclusive age ranges
   young: [16, 29]
@@ -10,9 +11,11 @@ default_age_group: middle   # when age is missing
 
 # Per feature: weekday mean, sd and weekday->weekend gap. `by_age` overrides the mean.
 features:
-  sleep_duration:      {mean: 7.0, sd: 1.0, weekend_gap: 0.5, by_age: {young: 7.5, older: 6.8}}     # h
-  sleep_onset:         {mean: 330, sd: 60, weekend_gap: 45, by_age: {young: 360, older: 300}}        # min after 18:00 (23:30)
-  wake_time:           {mean: 435, sd: 60, weekend_gap: 60, by_age: {young: 465, older: 405}}        # min after 00:00 (07:15)
+  # Weekend gaps: wake 45 and onset 25 are midpoints of Willoughby 2023 (Oura, +30..60 / +15..35 min);
+  # duration 0.35 h = 45 - 25 min, inside Willoughby 2023 (+5..25 min) and Ong 2019 (+8..54 min).
+  sleep_duration:      {mean: 7.0, sd: 1.0, weekend_gap: 0.35, by_age: {young: 7.5, older: 6.8}}    # h
+  sleep_onset:         {mean: 330, sd: 60, weekend_gap: 25, by_age: {young: 360, older: 300}}        # min after 18:00 (23:30)
+  wake_time:           {mean: 435, sd: 60, weekend_gap: 45, by_age: {young: 465, older: 405}}        # min after 00:00 (07:15)
   night_awakenings:    {mean: 1.5, sd: 1.5, weekend_gap: 0, by_age: {older: 2.5}}                    # count
   sleep_variability:   {mean: 45, sd: 20, weekend_gap: 0}                                            # min
   steps:               {mean: 7000, sd: 3000, weekend_gap: -500, by_age: {older: 6000}}             # steps/day
