@@ -99,6 +99,7 @@ class BaselineConfig(_Strict):
     min_days_for_spread: int = Field(ge=2)
     sensor_only_warmup_days: int = Field(ge=1)
     delay_days: int = Field(ge=0)
+    window_days: int = Field(ge=0)
 
     def k_base_for(self, feature: str) -> float:
         return self.k_base.get(feature, self.k_base_default)
@@ -132,6 +133,7 @@ class AlertConfig(_Strict):
     slow: AlertSpeed
     top_features: int = Field(ge=1)
     suppress_tagged_days: bool
+    one_message_per_window: bool
 
 
 class EventChange(_Strict):
@@ -160,6 +162,10 @@ class SimulationConfig(_Strict):
     post_days: int = Field(ge=1)
     calibration_grid: list[float]
     target_false_alerts_per_30d: float = Field(gt=0)
+    calibration_split_day: int = Field(ge=1)
+    magnitude_scales: list[float]
+    ci_level: float = Field(gt=0, lt=1)
+    workers: int = Field(ge=0)
 
 
 class PipelineConfig(_Strict):

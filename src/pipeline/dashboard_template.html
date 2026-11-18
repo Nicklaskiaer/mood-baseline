@@ -1,0 +1,912 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mood baseline dashboard</title>
+<!-- Template for src/pipeline/dashboard.py. Self-contained: no external resources of any kind. -->
+<style>
+:root {
+  color-scheme: light;
+  --page: #f6f6f3; --surface: #fcfcfb; --raised: #ffffff; --sunken: #efeeea;
+  --ink: #0b0b0b; --ink2: #52514e; --muted: #7d7b75; --grid: #e6e5df; --axis: #c3c2b7;
+  --border: rgba(11,11,11,.10); --border2: rgba(11,11,11,.18);
+  --mania: #2a78d6; --depression: #eb6834;
+  --mania-wash: rgba(42,120,214,.12); --depression-wash: rgba(235,104,52,.13);
+  --mode-blended: #1baf7a; --mode-sr: #6250d6; --mode-sensor: #eda100;
+  --accent: #6250d6; --accent-wash: rgba(98,80,214,.10);
+  --dot: #9a988f; --gap: rgba(11,11,11,.045); --note-bg: #f3efe2; --note-border: #dccf9f;
+  --good: #006300; --shadow: 0 1px 2px rgba(11,11,11,.05), 0 4px 16px rgba(11,11,11,.04);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --raised: #222221; --sunken: #141413;
+  --ink: #f0efec; --ink2: #c3c2b7; --muted: #918f88; --grid: #2c2c2a; --axis: #45453f;
+  --border: rgba(255,255,255,.10); --border2: rgba(255,255,255,.20);
+  --mania: #3987e5; --depression: #d95926;
+  --mania-wash: rgba(57,135,229,.18); --depression-wash: rgba(217,89,38,.20);
+  --mode-blended: #199e70; --mode-sr: #9085e9; --mode-sensor: #c98500;
+  --accent: #9085e9; --accent-wash: rgba(144,133,233,.14);
+  --dot: #a3a199; --gap: rgba(255,255,255,.05); --note-bg: #26231a; --note-border: #4d4527;
+  --good: #0ca30c; --shadow: none;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -.01em; }
+h2 { font-size: 18px; line-height: 1.3; margin: 0 0 2px; letter-spacing: -.005em; }
+h3 { font-size: 14px; margin: 0 0 6px; }
+p { margin: 0 0 8px; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
+header.top { padding: 28px 0 14px; }
+header.top .lede { color: var(--ink2); max-width: 78ch; margin: 0; }
+.note { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 10px 14px; background: var(--note-bg); border: 1px solid var(--note-border); border-radius: 8px; max-width: 100ch; }
+.note b { white-space: nowrap; }
+.note .ico { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid currentColor; font-weight: 700; font-size: 12px; line-height: 15px; text-align: center; margin-top: 1px; }
+
+.bar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--page) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 9px; padding-bottom: 9px; }
+.bar .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; }
+.bar .lab { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.bar .spacer { flex: 1; }
+#range-read { color: var(--ink2); font-variant-numeric: tabular-nums; font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; background: var(--sunken); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg button, .btn { font: inherit; color: var(--ink2); background: none; border: 0; border-radius: 6px; padding: 4px 11px; cursor: pointer; white-space: nowrap; }
+.seg button:hover, .btn:hover { color: var(--ink); background: var(--border); }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--border2); }
+.seg button:disabled { opacity: .4; cursor: default; background: none; }
+.btn { border: 1px solid var(--border2); background: var(--raised); padding: 4px 10px; }
+.seg.small button { padding: 2px 9px; font-size: 13px; }
+select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--border2); border-radius: 6px; padding: 4px 8px; }
+button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+nav.toc { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 12px 0 0; font-size: 13px; }
+nav.toc a { color: var(--ink2); text-decoration: none; border-bottom: 1px solid var(--border2); }
+nav.toc a:hover { color: var(--ink); border-color: var(--ink); }
+
+section { margin: 26px 0; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; margin-bottom: 10px; }
+.sec-head .sub { color: var(--ink2); margin: 0; max-width: 90ch; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow); }
+.card + .card { margin-top: 14px; }
+.card > h3 + .sub { margin-top: -4px; }
+.sub { color: var(--ink2); font-size: 13px; }
+.muted { color: var(--muted); }
+.empty { color: var(--muted); padding: 22px 4px; text-align: center; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.grid2 > .card + .card { margin-top: 0; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+
+#persona-desc { color: var(--ink2); margin: 0 0 12px; max-width: 110ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.5; color: var(--ink2); background: var(--sunken); border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+.chip b { color: var(--ink); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
+.tile .k { color: var(--ink2); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.tile .v { font-size: 28px; font-weight: 600; line-height: 1.2; margin: 2px 0; letter-spacing: -.01em; }
+.tile .v small { font-size: 14px; font-weight: 500; color: var(--ink2); letter-spacing: 0; }
+.tile .d { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink2); font-size: 12.5px; margin: 4px 0 6px; }
+.legend span.i { display: inline-flex; align-items: center; gap: 6px; }
+.key { display: inline-block; flex: none; }
+.key.line { width: 18px; height: 0; border-top: 2px solid var(--c, var(--ink)); }
+.key.thin { border-top-width: 1.25px; }
+.key.dash { border-top-style: dashed; }
+.key.dotl { border-top-style: dotted; }
+.key.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--dot)); }
+.key.dia { width: 8px; height: 8px; background: var(--c); transform: rotate(45deg); }
+.key.box { width: 14px; height: 10px; background: var(--c, var(--gap)); border: 1px solid var(--border); border-radius: 2px; }
+.key.hollow { width: 14px; height: 8px; border: 1.5px solid var(--c, var(--ink2)); border-radius: 2px; }
+.key.solid { width: 14px; height: 8px; background: var(--c, var(--ink2)); border-radius: 2px; }
+
+.chart { position: relative; width: 100%; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+svg .lbl { fill: var(--ink2); }
+svg .halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+svg .ttl { fill: var(--ink); font-weight: 600; font-size: 12px; }
+svg .grid { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+svg .axis { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
+svg .thr { stroke: var(--ink2); stroke-width: 1.25; stroke-dasharray: 5 4; }
+svg .cross { stroke: var(--ink2); stroke-width: 1; shape-rendering: crispEdges; pointer-events: none; }
+svg .gap { fill: var(--gap); }
+svg .ring { stroke: var(--surface); stroke-width: 2; }
+svg .hit { fill: transparent; cursor: pointer; }
+svg .sel { fill: none; stroke: var(--ink); stroke-width: 2; }
+svg .brushsel { fill: var(--accent-wash); stroke: var(--accent); stroke-width: 1; }
+#tl-main { cursor: crosshair; }
+#tl-over { margin-top: 4px; cursor: ew-resize; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+label.chk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: 13px; cursor: pointer; }
+
+#tip { position: fixed; z-index: 50; pointer-events: none; background: var(--raised); color: var(--ink); border: 1px solid var(--border2); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; box-shadow: 0 6px 24px rgba(0,0,0,.18); max-width: 320px; }
+#tip .th { font-weight: 600; margin-bottom: 3px; }
+#tip .tr { display: flex; align-items: center; gap: 7px; justify-content: space-between; }
+#tip .tr .n { color: var(--ink2); display: inline-flex; align-items: center; gap: 6px; }
+#tip .tr b { font-variant-numeric: tabular-nums; margin-left: 12px; }
+#tip .tn { color: var(--muted); margin-top: 3px; }
+
+.alerts { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 900px) { .alerts { grid-template-columns: minmax(0, 1fr); } }
+.alist { display: flex; flex-direction: column; gap: 6px; max-height: 620px; overflow: auto; padding: 2px; }
+.aitem { text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; }
+.aitem:hover { border-color: var(--border2); background: var(--raised); }
+.aitem[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--raised); }
+.aitem .dt { font-weight: 600; }
+.aitem .sc { color: var(--ink2); font-variant-numeric: tabular-nums; font-size: 13px; }
+.aitem .pt { grid-column: 2 / 4; color: var(--ink2); font-size: 12.5px; }
+.aitem .mk { grid-row: 1 / 3; }
+.mark { display: inline-block; width: 10px; height: 10px; background: var(--c); border-radius: 50%; }
+.mark.depression { border-radius: 1px; transform: rotate(45deg) scale(.86); }
+.pattern { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.msg { background: var(--raised); border: 1px solid var(--border2); border-radius: 14px 14px 14px 4px; padding: 12px 16px; white-space: pre-wrap; font-size: 15px; line-height: 1.55; max-width: 70ch; }
+.cap { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
+.cap:first-child { margin-top: 0; }
+.fb { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; border: 1px solid var(--border2); border-radius: 999px; padding: 1px 10px; color: var(--ink2); }
+.fb.yes { color: var(--good); border-color: currentColor; }
+.rule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 4px; }
+.days { display: inline-flex; gap: 3px; }
+.day { width: 46px; border: 1px solid var(--border2); border-radius: 6px; text-align: center; padding: 3px 0 2px; font-size: 11px; line-height: 1.25; color: var(--muted); }
+.day b { display: block; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; font-weight: 500; }
+.day.on { background: var(--w); border-color: var(--c); }
+.day.on b { color: var(--ink); font-weight: 700; }
+.day.none b { color: var(--muted); }
+
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+th { color: var(--ink2); font-weight: 600; font-size: 12px; white-space: nowrap; border-bottom-color: var(--axis); vertical-align: bottom; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tr.hl td { background: var(--accent-wash); font-weight: 600; }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--sunken); }
+tr.off td { color: var(--muted); }
+th.grp { text-align: center; border-bottom: 0; padding-bottom: 0; color: var(--ink); }
+td.sepl, th.sepl { border-left: 1px solid var(--grid); }
+.scroll { overflow-x: auto; }
+.badge { display: inline-block; font-size: 11px; line-height: 1.45; padding: 0 6px; border-radius: 4px; border: 1px solid var(--border2); color: var(--ink2); white-space: nowrap; vertical-align: 1px; }
+.badge.answer { background: var(--ink2); color: var(--surface); border-color: var(--ink2); }
+.badge.first { border-style: dashed; }
+.meter { display: inline-block; position: relative; width: 84px; height: 8px; background: var(--sunken); border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c, var(--ink2)); border-radius: 0 4px 4px 0; min-width: 1px; }
+.meter.hollow i { background: transparent; border: 1.5px solid var(--c, var(--ink2)); }
+.meter .t { position: absolute; top: -3px; bottom: -3px; width: 1.5px; background: var(--ink); }
+.meter .ci { position: absolute; top: 3px; height: 2px; background: var(--ink); opacity: .75; }
+.arrow { display: inline-block; width: 1.1em; text-align: center; font-weight: 700; color: var(--ink); }
+.sm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; }
+.pm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 18px; }
+blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--axis); color: var(--ink2); }
+blockquote .q { color: var(--muted); font-size: 12px; display: block; }
+details summary { cursor: pointer; color: var(--ink2); }
+pre.md { white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink2); background: var(--sunken); padding: 12px 14px; border-radius: 8px; overflow-x: auto; }
+footer { color: var(--muted); font-size: 12px; padding: 10px 0 40px; border-top: 1px solid var(--border); margin-top: 30px; }
+@media (max-width: 700px) { .bar { position: static; } .wrap { padding: 0 14px; } .tile .v { font-size: 24px; } }
+@media print { .bar { position: static; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Mood baseline: pipeline dashboard</h1>
+    <p class="lede">One person's smartwatch data replayed day by day against a personal baseline that starts from an
+      onboarding questionnaire. This page shows what the pipeline scored, when it would have sent a message, and which
+      features were behind each one.</p>
+    <div class="note" role="note"><span class="ico" aria-hidden="true">i</span>
+      <div><b>Not a diagnostic tool.</b> Everything here describes changes from a personal baseline.
+        “Mania-like” and “depression-like” are internal labels for two patterns of change in sleep and activity; they are
+        never shown to the person, say nothing about how the person is, and nothing has been clinically validated.
+        Personas are synthetic onboarding answers on one person's real data.</div></div>
+    <nav class="toc" aria-label="Sections">
+      <a href="#s-timeline">Score timeline</a><a href="#s-alerts">Alerts</a><a href="#s-feature">Feature explorer</a>
+      <a href="#s-baseline">How the baseline learned</a><a href="#s-sens">Sensitivity profile</a><a href="#s-eval">Evaluation</a>
+    </nav>
+  </header>
+</div>
+
+<div class="bar">
+  <div class="wrap">
+    <div class="grp"><span class="lab">Persona</span><div class="seg" id="persona-seg"></div></div>
+    <div class="grp"><span class="lab">Dates</span><div class="seg" id="range-seg">
+      <button data-r="all">All</button><button data-r="30">First 30 days</button><button data-r="90">First 90 days</button><button data-r="alert">Around alert</button></div>
+      <span id="range-read"></span></div>
+    <span class="spacer"></span>
+    <button class="btn" id="theme-btn" title="Switch between light and dark">Theme</button>
+  </div>
+</div>
+
+<main class="wrap">
+  <section id="s-summary">
+    <p id="persona-desc"></p>
+    <div class="chips" id="persona-chips"></div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section id="s-timeline">
+    <div class="sec-head"><div><h2>Score timeline</h2>
+      <p class="sub">Smoothed daily score D for both patterns. D is the weighted amount by which the day's features fall
+        outside their tolerance bands; 0 means everything was inside. An alert needs a sustained rise, not one day.</p></div>
+      <label class="chk"><input type="checkbox" id="raw-chk"> Show raw daily scores</label></div>
+    <div class="card">
+      <div class="legend" id="tl-legend"></div>
+      <div class="chart" id="tl-main"></div>
+      <div class="chart" id="tl-over"></div>
+      <div class="hint">Drag on the chart to zoom, double-click to reset, or drag the window in the strip below it. Click an alert marker to see its message.</div>
+    </div>
+  </section>
+
+  <section id="s-alerts">
+    <div class="sec-head"><div><h2>Alerts</h2>
+      <p class="sub">Left: every alert for this persona. Right: the message exactly as the person would get it, and for the researcher, why it fired.</p></div></div>
+    <div class="alerts"><div class="alist" id="alist"></div><div class="card" id="adetail"></div></div>
+  </section>
+
+  <section id="s-feature">
+    <div class="sec-head"><div><h2>Feature explorer</h2>
+      <p class="sub">One feature's daily values against its baseline and tolerance band, over the same dates as the timeline.</p></div></div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <select id="feat-sel" aria-label="Feature"></select>
+        <div class="seg small" id="dt-seg"><button data-v="all">All days</button><button data-v="weekday">Weekdays</button><button data-v="weekend">Weekends</button></div>
+        <div class="seg small" id="unit-seg"><button data-v="value">Values</button><button data-v="z">z (SDs from baseline)</button></div>
+      </div>
+      <div class="legend" id="ft-legend"></div>
+      <div class="chart" id="ft-main"></div>
+      <div class="hint" id="ft-note"></div>
+    </div>
+  </section>
+
+  <section id="s-baseline">
+    <div class="sec-head"><div><h2>How the baseline learned</h2>
+      <p class="sub">The baseline blends the self-report with sensor data: μ = λ · self-report + (1 − λ) · sensor median, with
+        λ = max(λ<sub>min</sub>, k / (k + n)). On day 0 there is no history, so λ = 1.</p></div></div>
+    <div id="bl-body"></div>
+  </section>
+
+  <section id="s-sens">
+    <div class="sec-head"><div><h2>Sensitivity profile</h2>
+      <p class="sub">How much each feature counts towards each pattern (w, 0 to 1), in which direction a change is expected, and how
+        wide its tolerance band is (τ, in SDs: higher w gives a narrower band). Changes in the other direction add nothing.</p></div></div>
+    <div id="sens-body"></div>
+  </section>
+
+  <section id="s-eval">
+    <div class="sec-head"><div><h2>Evaluation</h2>
+      <p class="sub">Injected episodes and confounders on one person's real data, for all personas. These numbers show whether the
+        method separates clearly normal from clearly changed data. They are not clinical performance.</p></div>
+      <div class="row"><span class="muted">Setting</span><select id="set-sel" aria-label="Evaluation setting"></select></div></div>
+    <div id="eval-body"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+<div id="tip" hidden></div>
+
+<script id="data" type="application/json">__DASHBOARD_DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const M = DATA.meta, STATES = M.states, NAMES = Object.keys(DATA.personas);
+const SL = {mania: "Mania-like", depression: "Depression-like"}, sl = s => (SL[s] || s);
+const FEAT = Object.fromEntries(M.features.map(f => [f.id, f]));
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const cvar = s => `var(--${s})`;
+const pretty = s => String(s).replace(/_/g, " ");
+const S = {persona: NAMES[0], range: [0, 0], alert: null, feature: null, dayType: "all", unit: "value", showRaw: false, blType: "weekday", setting: null, doseStart: null};
+const G = {};   // chart geometry kept between render and pointer events
+const P = () => DATA.personas[S.persona];
+
+// ------------------------------------------------------------------ formatting
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ymd = iso => iso.split("-").map(Number);
+const fmtDate = iso => { const [y, m, d] = ymd(iso); return `${d} ${MON[m - 1]} ${y}`; };
+const dowOf = iso => { const [y, m, d] = ymd(iso); return DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; };
+const num = (v, d = 2) => v == null ? "–" : Number(v).toFixed(d);
+const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+const int = v => Math.round(v).toLocaleString("en-US");
+const clock = min => { let t = ((Math.round(min) % 1440) + 1440) % 1440; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+const dur = min => { const a = Math.abs(min); return a < 90 ? Math.round(a) + " min" : (a / 60).toFixed(1) + " h"; };
+function fmtVal(kind, v) {
+  if (v == null) return "–";
+  switch (kind) {
+    case "hours": return v.toFixed(1) + " h";
+    case "clock_after_18": return clock(v + 1080);
+    case "clock_after_00": return clock(v);
+    case "hour": return clock(v * 60);
+    case "minutes": return dur(v);
+    case "steps": return int(v);
+    case "km": return v.toFixed(1) + " km";
+    case "share": return Math.round(v * 100) + "%";
+    default: return v.toFixed(1);
+  }
+}
+function fmtAmt(kind, v) {   // a difference or spread, unsigned
+  if (v == null) return "–";
+  switch (kind) {
+    case "hours": case "hour": return dur(v * 60);
+    case "clock_after_18": case "clock_after_00": case "minutes": return dur(v);
+    case "steps": return int(Math.abs(v));
+    case "km": return Math.abs(v).toFixed(1) + " km";
+    case "share": return Math.round(Math.abs(v) * 100) + " pp";
+    default: return Math.abs(v).toFixed(1);
+  }
+}
+const signed = (kind, v) => v == null ? "–" : (v < 0 ? "−" : "+") + fmtAmt(kind, v);
+const STEPS = {clock_after_18: [15, 30, 60, 120, 180, 360], clock_after_00: [15, 30, 60, 120, 180, 360], minutes: [5, 10, 15, 30, 60, 120], hour: [0.25, 0.5, 1, 2, 3, 6]};
+function niceTicks(lo, hi, n, steps) {
+  if (!(hi > lo)) hi = lo + 1;
+  const raw = (hi - lo) / Math.max(1, n);
+  let step;
+  if (steps) step = steps.find(s => s >= raw) || steps[steps.length - 1] * Math.ceil(raw / steps[steps.length - 1]);
+  else { const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+  const out = [];
+  for (let v = Math.floor(lo / step) * step; v <= hi + step * 0.999; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : +v.toPrecision(12));
+  return out;
+}
+function xTicks(dates, i0, i1, maxN) {
+  const span = i1 - i0, out = [];
+  if (span <= 62) {
+    const step = [1, 2, 3, 7, 14].find(s => span / s <= maxN) || 14;
+    for (let i = i0; i <= i1; i += step) { const [, m, d] = ymd(dates[i]); out.push({i, t: `${d} ${MON[m - 1]}`}); }
+    return out;
+  }
+  const firsts = [];
+  for (let i = i0; i <= i1; i++) if (dates[i].endsWith("-01")) firsts.push(i);
+  const stepM = [1, 2, 3, 6, 12].find(s => firsts.length / s <= maxN) || 12;
+  for (const i of firsts) { const [y, m] = ymd(dates[i]); if ((m - 1) % stepM === 0) out.push({i, t: (m === 1 || !out.length) ? `${MON[m - 1]} ${y}` : MON[m - 1]}); }
+  return out;
+}
+const f1 = v => +v.toFixed(1);
+function runsOf(ok, i0, i1) {   // [start, end] runs of consecutive days where ok(i)
+  const out = []; let a = -1;
+  for (let i = i0; i <= i1 + 1; i++) { const o = i <= i1 && ok(i); if (o && a < 0) a = i; if (!o && a >= 0) { out.push([a, i - 1]); a = -1; } }
+  return out;
+}
+function gapLine(arr, i0, i1, sx, sy, color, width, extra = "") {   // gaps stay gaps; lone days become dots
+  let d = "", dots = "";
+  for (const [a, b] of runsOf(i => arr[i] != null, i0, i1)) {
+    if (a === b) { dots += `<circle cx="${f1(sx(a))}" cy="${f1(sy(arr[a]))}" r="${width * 0.9}" fill="${color}" ${extra}/>`; continue; }
+    for (let i = a; i <= b; i++) d += (i === a ? "M" : "L") + f1(sx(i)) + " " + f1(sy(arr[i]));
+  }
+  return (d ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>` : "") + dots;
+}
+const ptsLine = (pts, color, width, extra = "") => pts.length < 2 ? "" :
+  `<path d="${pts.map((p, j) => (j ? "L" : "M") + f1(p[0]) + " " + f1(p[1])).join("")}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" ${extra}/>`;
+const marker = (st, x, y, r, cls = "ring") => st === "depression"
+  ? `<rect x="${f1(x - r * .86)}" y="${f1(y - r * .86)}" width="${f1(r * 1.72)}" height="${f1(r * 1.72)}" transform="rotate(45 ${f1(x)} ${f1(y)})" fill="${cvar(st)}" class="${cls}"/>`
+  : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${cvar(st)}" class="${cls}"/>`;
+const keyOf = st => `<span class="key ${st === "depression" ? "dia" : "dot"}" style="--c:${cvar(st)}"></span>`;
+
+// ------------------------------------------------------------------ tooltip
+const tip = $("#tip");
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = tip.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  let l = x + 14, t = y + 14;
+  if (l + r.width > W - 8) l = x - r.width - 14;
+  if (t + r.height > H - 8) t = y - r.height - 14;
+  tip.style.left = Math.max(8, l) + "px"; tip.style.top = Math.max(8, t) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+const trow = (key, name, val) => `<div class="tr"><span class="n">${key}${esc(name)}</span><b>${esc(val)}</b></div>`;
+const lkey = (c, cls = "") => `<span class="key line ${cls}" style="--c:${c}"></span>`;
+// Marks carry data-tip="title|name: value|..." (built from escaped text).
+document.addEventListener("pointermove", e => {
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (!el) { if (tip.dataset.auto) { hideTip(); delete tip.dataset.auto; } return; }
+  const [head, ...rows] = el.dataset.tip.split("|");
+  showTip(`<div class="th">${esc(head)}</div>` + rows.map(r => { const k = r.lastIndexOf(": "); return k < 0 ? `<div class="tn">${esc(r)}</div>` : trow("", r.slice(0, k), r.slice(k + 2)); }).join(""), e.clientX, e.clientY);
+  tip.dataset.auto = "1";
+});
+const tipAttr = parts => `data-tip="${esc(parts.filter(Boolean).join("|"))}"`;
+
+// ------------------------------------------------------------------ persona, summary
+function alertAt(p, st, i) { return p.alerts.find(a => a.state === st && a.date === p.dates[i]); }
+function setPersona(name) {
+  S.persona = name; const p = P();
+  S.range = [0, p.dates.length - 1];
+  S.alert = p.alerts.length ? p.alerts[0].id : null;
+  if (!S.feature || !p.features[S.feature]) S.feature = Object.keys(p.features)[0];
+  if (S.alert && p.alerts[0].top.length && p.features[p.alerts[0].top[0].feature]) S.feature = p.alerts[0].top[0].feature;
+  $$("#persona-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === name));
+  renderSummary(); renderOverview(); renderRange(); renderAlerts(); renderFeatureControls(); renderBaseline(); renderSens(); renderEval();
+}
+function renderSummary() {
+  const p = P(), n = p.dates.length, sp = p.speed;
+  const scored = p.dates.reduce((k, _, i) => k + (STATES.some(st => p.states[st].raw[i] != null) ? 1 : 0), 0);
+  $("#persona-desc").innerHTML = `<b>${esc(pretty(p.name))}.</b> ${esc(p.description)}`;
+  const st = p.settings, yn = v => v == null ? "not answered" : v === true ? "yes" : v === false ? "no" : pretty(v);
+  const chips = [["Onset of changes", sp.answered ? sp.name : sp.name + " (default, not answered)"], ["Message tone", yn(st.communication_style)],
+    ["Numbers in messages", yn(st.show_data)], ["Follow-up question", yn(st.follow_up)], ["Wears watch daily", yn(st.wears_watch_daily)],
+    ["Sleeps with watch", yn(st.sleeps_with_watch)], ["Carries phone", yn(st.carries_phone)]];
+  $("#persona-chips").innerHTML = chips.map(([k, v]) => `<span class="chip">${esc(k)} <b>${esc(v)}</b></span>`).join("");
+  const cnt = s2 => p.alerts.filter(a => a.state === s2).length;
+  const tile = (k, v, d) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+  $("#tiles").innerHTML =
+    tile("Days replayed", int(n), `${esc(fmtDate(p.dates[0]))} to ${esc(fmtDate(p.dates[n - 1]))}`) +
+    tile("Days with a score", `${int(scored)} <small>${pct(scored / n)}</small>`, "The other days had too little valid sensor data to score.") +
+    STATES.map(s2 => tile(`${keyOf(s2)} ${esc(sl(s2))} alerts`, cnt(s2), `Internal pattern label. ${n ? (cnt(s2) / (scored || 1) * 30).toFixed(2) : 0} per 30 scored days.`)).join("") +
+    tile("Alert rule in force", `${sp.k} of ${sp.n} <small>days</small>`,
+      `Raw score ≥ ${M.threshold} on ${sp.k} of the last ${sp.n} days and smoothed score ≥ ${M.threshold}. ${esc(sp.name[0].toUpperCase() + sp.name.slice(1))} onset: smoothing α ${sp.alpha}, cooldown ${sp.cooldown_days} days.`);
+  $("#foot").innerHTML = `Generated ${esc(M.generated)} from the pipeline outputs. Self-contained file: no data leaves this machine. Not a diagnostic tool.`;
+}
+
+// ------------------------------------------------------------------ date range
+function setRange(a, b) {
+  const n = P().dates.length - 1;
+  a = Math.round(a); b = Math.round(b);
+  if (b - a < 6) { const mid = (a + b) / 2; a = Math.round(mid - 3); b = a + 6; }
+  if (a < 0) { b -= a; a = 0; } if (b > n) { a -= b - n; b = n; }
+  S.range = [Math.max(0, a), Math.min(n, b)];
+  renderRange();
+}
+function aroundAlert(pad = 21) {
+  const p = P(), a = p.alerts.find(x => x.id === S.alert); if (!a) return;
+  const i = p.dates.indexOf(a.date); if (i >= 0) setRange(i - pad, i + pad);
+}
+function renderRange() {
+  const p = P(), [a, b] = S.range, n = p.dates.length - 1;
+  $("#range-read").textContent = `${fmtDate(p.dates[a])} – ${fmtDate(p.dates[b])} · ${b - a + 1} days`;
+  const preset = a === 0 && b === n ? "all" : a === 0 && b === 29 ? "30" : a === 0 && b === 89 ? "90" : "";
+  $$("#range-seg button").forEach(x => { x.setAttribute("aria-pressed", x.dataset.r === preset); if (x.dataset.r === "alert") x.disabled = !S.alert; });
+  renderTimeline(); renderBrush(); renderFeature();
+}
+function daysGaps(p, i0, i1, isNull, sx, top, h, minLen = 3) {
+  return runsOf(isNull, i0, i1).filter(([a, b]) => b - a + 1 >= minLen)
+    .map(([a, b]) => { const x0 = Math.max(sx(i0), sx(a - .5)), x1 = Math.min(sx(i1), sx(b + .5)); return `<rect class="gap" x="${f1(x0)}" y="${top}" width="${f1(Math.max(0, x1 - x0))}" height="${h}"/>`; }).join("");
+}
+function xAxis(p, i0, i1, sx, y, W) {
+  return xTicks(p.dates, i0, i1, Math.max(3, Math.floor(W / 95))).map(t =>
+    `<line class="axis" x1="${f1(sx(t.i))}" x2="${f1(sx(t.i))}" y1="${y}" y2="${y + 4}"/><text x="${f1(sx(t.i))}" y="${y + 17}" text-anchor="middle">${t.t}</text>`).join("");
+}
+
+// ------------------------------------------------------------------ score timeline
+function renderTimeline() {
+  const p = P(), el = $("#tl-main"), W = Math.max(320, el.clientWidth), H = 300, m = {l: 44, r: 16, t: 18, b: 26};
+  const [i0, i1] = S.range, pw = W - m.l - m.r, ph = H - m.t - m.b, sx = i => m.l + (i - i0) / Math.max(1, i1 - i0) * pw;
+  let ymax = M.threshold * 2;
+  for (const st of STATES) for (let i = i0; i <= i1; i++) {
+    const v = p.states[st].smooth[i], r = S.showRaw ? p.states[st].raw[i] : null;
+    if (v != null && v > ymax) ymax = v; if (r != null && r > ymax) ymax = r;
+  }
+  const ticks = niceTicks(0, ymax * 1.04, 5); ymax = ticks[ticks.length - 1];
+  const sy = v => m.t + ph - v / ymax * ph;
+  let g = daysGaps(p, i0, i1, i => STATES.every(st => p.states[st].smooth[i] == null), sx, m.t, ph);
+  g += ticks.map(t => `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${f1(sy(t))}" y2="${f1(sy(t))}"/><text x="${m.l - 8}" y="${f1(sy(t) + 4)}" text-anchor="end">${+t.toFixed(3)}</text>`).join("");
+  g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ph}" y2="${m.t + ph}"/>` + xAxis(p, i0, i1, sx, m.t + ph, W);
+  for (const i of p.tagged) if (i >= i0 && i <= i1) g += `<rect x="${f1(sx(i - .5))}" y="${m.t + ph - 5}" width="${f1(Math.max(1.5, sx(1) - sx(0)))}" height="5" fill="${cvar("muted")}"/>`;
+  const ty = sy(M.threshold);
+  g += `<line class="thr" x1="${m.l}" x2="${W - m.r}" y1="${f1(ty)}" y2="${f1(ty)}"/>`;
+  const thrLabel = `<text class="lbl halo" x="${m.l - 8}" y="${f1(ty + 4)}" text-anchor="end">${M.threshold}</text>`;
+  if (S.showRaw) for (const st of STATES) { let d = ""; for (let i = i0; i <= i1; i++) { const v = p.states[st].raw[i]; if (v != null) d += `<circle cx="${f1(sx(i))}" cy="${f1(sy(v))}" r="1.8"/>`; } g += `<g fill="${cvar(st)}" opacity=".5">${d}</g>`; }
+  for (const st of STATES) g += gapLine(p.states[st].smooth, i0, i1, sx, sy, cvar(st), 2);
+  let marks = "";
+  for (const st of STATES) for (const i of p.states[st].alert) {
+    if (i < i0 || i > i1) continue;
+    const a = alertAt(p, st, i), x = sx(i), y = sy(p.states[st].smooth[i] ?? M.threshold), on = a && a.id === S.alert;
+    marks += `<line x1="${f1(x)}" x2="${f1(x)}" y1="${f1(y)}" y2="${m.t + ph}" stroke="${cvar(st)}" stroke-width="1" opacity=".55"/>` + marker(st, x, y, 5.5) +
+      (on ? `<circle class="sel" cx="${f1(x)}" cy="${f1(y)}" r="10.5"/>` : "") +
+      (a ? `<circle class="hit" data-alert="${esc(a.id)}" cx="${f1(x)}" cy="${f1(y)}" r="13"><title>${esc(sl(st))} alert, ${esc(fmtDate(a.date))}</title></circle>` : "");
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Smoothed daily scores over time with alert markers">${g}` +
+    `<line class="cross" id="tl-cross" y1="${m.t}" y2="${m.t + ph}" visibility="hidden"/><rect class="brushsel" id="tl-drag" y="${m.t}" height="${ph}" visibility="hidden"/>${thrLabel}${marks}</svg>`;
+  G.tl = {m, W, pw, i0, i1, sx};
+  const mk = st => `<span class="i">${lkey(cvar(st))}${esc(sl(st))} pattern, smoothed score</span><span class="i">${keyOf(st)}${esc(sl(st))} alert</span>`;
+  $("#tl-legend").innerHTML = STATES.map(mk).join("") + `<span class="i">${lkey(cvar("ink2"), "dash thin")}alert threshold (${M.threshold})</span>` +
+    `<span class="i"><span class="key box"></span>no score (too little valid data)</span>` + (p.tagged.length ? `<span class="i"><span class="key box" style="--c:${cvar("muted")}"></span>tagged confounder day${M.suppress_tagged_days ? " (cannot alert)" : ""}</span>` : "") +
+    (S.showRaw ? `<span class="i"><span class="key dot" style="--c:${cvar("muted")}"></span>raw daily score (same colours)</span>` : "");
+}
+const idxAt = (g, clientX, el) => Math.max(g.i0, Math.min(g.i1, Math.round(g.i0 + (clientX - el.getBoundingClientRect().left - g.m.l) / g.pw * (g.i1 - g.i0))));
+function timelineTip(e) {
+  const p = P(), g = G.tl, el = $("#tl-main"), i = idxAt(g, e.clientX, el), c = $("#tl-cross");
+  c.setAttribute("x1", f1(g.sx(i))); c.setAttribute("x2", f1(g.sx(i))); c.setAttribute("visibility", "visible");
+  let h = `<div class="th">${dowOf(p.dates[i])} ${fmtDate(p.dates[i])} · day ${i}</div>`;
+  for (const st of STATES) {
+    const a = p.states[st];
+    h += trow(lkey(cvar(st)), sl(st) + " (smoothed)", a.smooth[i] == null ? "no score" : num(a.smooth[i], 3));
+    if (a.raw[i] != null) h += trow(`<span class="key line" style="--c:transparent"></span>`, "raw that day", num(a.raw[i], 3));
+  }
+  const fired = STATES.filter(st => p.states[st].alert.includes(i));
+  if (fired.length) h += `<div class="tn">Alert fired: ${fired.map(sl).join(", ")}. Click the marker for the message.</div>`;
+  if (p.tagged.includes(i)) h += `<div class="tn">Tagged as a known confounder day.</div>`;
+  showTip(h, e.clientX, e.clientY);
+}
+function wireTimeline() {
+  const el = $("#tl-main"); let drag = null;
+  el.addEventListener("pointerdown", e => {
+    const hit = e.target.closest("[data-alert]");
+    if (hit) { selectAlert(hit.dataset.alert); return; }
+    drag = {x: e.clientX, i: idxAt(G.tl, e.clientX, el)}; el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", e => {
+    if (!G.tl) return;
+    if (drag) {
+      const r = el.getBoundingClientRect(), g = G.tl, a = Math.max(g.m.l, Math.min(g.W - g.m.r, Math.min(drag.x, e.clientX) - r.left)), b = Math.max(g.m.l, Math.min(g.W - g.m.r, Math.max(drag.x, e.clientX) - r.left)), d = $("#tl-drag");
+      d.setAttribute("x", a); d.setAttribute("width", Math.max(0, b - a)); d.setAttribute("visibility", b - a > 4 ? "visible" : "hidden"); hideTip();
+    } else timelineTip(e);
+  });
+  const end = e => {
+    if (!drag) return;
+    const j = idxAt(G.tl, e.clientX, el), d = drag; drag = null;
+    if (Math.abs(e.clientX - d.x) > 6) setRange(Math.min(d.i, j), Math.max(d.i, j)); else $("#tl-drag").setAttribute("visibility", "hidden");
+  };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", () => { drag = null; });
+  el.addEventListener("pointerleave", () => { hideTip(); const c = $("#tl-cross"); if (c) c.setAttribute("visibility", "hidden"); });
+  el.addEventListener("dblclick", () => setRange(0, P().dates.length - 1));
+}
+function renderOverview() {
+  const p = P(), el = $("#tl-over"), W = Math.max(320, el.clientWidth), H = 58, m = {l: 44, r: 16, t: 4, b: 16}, n = p.dates.length - 1;
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, sx = i => m.l + i / Math.max(1, n) * pw;
+  let ymax = M.threshold * 2; for (const st of STATES) for (const v of p.states[st].smooth) if (v != null && v > ymax) ymax = v;
+  const sy = v => m.t + ph - v / ymax * ph;
+  let g = `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="${cvar("sunken")}" rx="3"/>` + daysGaps(p, 0, n, i => STATES.every(st => p.states[st].smooth[i] == null), sx, m.t, ph, 5);
+  for (const st of STATES) g += gapLine(p.states[st].smooth, 0, n, sx, sy, cvar(st), 1);
+  for (const st of STATES) for (const i of p.states[st].alert) g += `<line x1="${f1(sx(i))}" x2="${f1(sx(i))}" y1="${m.t}" y2="${m.t + ph}" stroke="${cvar(st)}" stroke-width="1.5" opacity=".7"/>`;
+  g += xTicks(p.dates, 0, n, Math.floor(W / 110)).map(t => `<text x="${f1(sx(t.i))}" y="${H - 3}" text-anchor="middle">${t.t}</text>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Whole period; drag to choose the dates shown">${g}` +
+    `<rect id="br-win" class="brushsel" y="${m.t}" height="${ph}" rx="3"/><rect id="br-l" y="${m.t + ph / 2 - 9}" width="5" height="18" rx="2" fill="${cvar("accent")}"/><rect id="br-r" y="${m.t + ph / 2 - 9}" width="5" height="18" rx="2" fill="${cvar("accent")}"/></svg>`;
+  G.ov = {m, W, pw, n, sx};
+}
+function renderBrush() {
+  const g = G.ov; if (!g) return; const [a, b] = S.range, x0 = g.sx(a), x1 = g.sx(b);
+  const w = $("#br-win"); w.setAttribute("x", f1(x0)); w.setAttribute("width", f1(Math.max(2, x1 - x0)));
+  $("#br-l").setAttribute("x", f1(x0 - 2.5)); $("#br-r").setAttribute("x", f1(x1 - 2.5));
+}
+function wireOverview() {
+  const el = $("#tl-over"); let drag = null, raf = 0;
+  const at = e => { const g = G.ov; return Math.max(0, Math.min(g.n, (e.clientX - el.getBoundingClientRect().left - g.m.l) / g.pw * g.n)); };
+  el.addEventListener("pointerdown", e => {
+    const i = at(e), [a, b] = S.range, g = G.ov, px = g.pw / Math.max(1, g.n), near = v => Math.abs(i - v) * px < 7;
+    drag = near(a) ? {mode: "l"} : near(b) ? {mode: "r"} : i > a && i < b ? {mode: "move", off: i - a, span: b - a} : {mode: "new", i0: i};
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", e => {
+    if (!drag) return; const i = at(e), [a, b] = S.range; let r;
+    if (drag.mode === "l") r = [Math.min(i, b - 6), b]; else if (drag.mode === "r") r = [a, Math.max(i, a + 6)];
+    else if (drag.mode === "move") { const s = Math.max(0, Math.min(G.ov.n - drag.span, i - drag.off)); r = [s, s + drag.span]; }
+    else r = [Math.min(drag.i0, i), Math.max(drag.i0, i)];
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setRange(r[0], r[1]));
+  });
+  const end = () => { drag = null; }; el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  el.addEventListener("dblclick", () => setRange(0, P().dates.length - 1));
+}
+
+// ------------------------------------------------------------------ alerts
+function selectAlert(id) {
+  S.alert = id; const p = P(), a = p.alerts.find(x => x.id === id);
+  if (a && a.top.length && p.features[a.top[0].feature]) { S.feature = a.top[0].feature; $("#feat-sel").value = S.feature; }
+  renderAlerts(); renderRange();
+}
+function renderAlerts() {
+  const p = P(), list = $("#alist"), det = $("#adetail");
+  if (!p.alerts.length) { list.innerHTML = ""; det.innerHTML = `<div class="empty">No alert fired for this persona over the replayed period.</div>`; return; }
+  list.innerHTML = p.alerts.map(a => `<button class="aitem" data-id="${esc(a.id)}" aria-pressed="${a.id === S.alert}">
+    <span class="mk mark ${a.state}" style="--c:${cvar(a.state)}"></span><span class="dt">${esc(fmtDate(a.date))}</span><span class="sc">score ${num(a.score, 2)}</span>
+    <span class="pt">${esc(sl(a.state))} pattern · ${esc(a.top.map(c => (FEAT[c.feature] || {label: c.feature}).label).join(", "))}</span></button>`).join("");
+  const a = p.alerts.find(x => x.id === S.alert) || p.alerts[0], sp = p.speed, i = p.dates.indexOf(a.date), raw = p.states[a.state] ? p.states[a.state].raw : [];
+  const fb = a.feedback ? (a.feedback.confirmed ? `<span class="fb yes">✓ Confirmed by the person on ${esc(fmtDate(a.feedback.replied_on))}</span>` : `<span class="fb">✕ Not confirmed (reply on ${esc(fmtDate(a.feedback.replied_on))})</span>`) : `<span class="fb">No reply recorded</span>`;
+  let days = "", above = 0;
+  if (i >= 0) for (let j = Math.max(0, i - sp.n + 1); j <= i; j++) {
+    const v = raw[j], tagged = p.tagged.includes(j) && M.suppress_tagged_days, on = v != null && v >= M.threshold && !tagged; above += on ? 1 : 0;
+    days += `<span class="day ${on ? "on" : ""} ${v == null ? "none" : ""}" style="--c:${cvar(a.state)};--w:${cvar(a.state + "-wash")}" title="${esc(fmtDate(p.dates[j]))}">${esc(dowOf(p.dates[j]))}<b>${v == null ? "–" : num(v, 2)}</b></span>`;
+  }
+  const maxC = Math.max(...a.top.map(c => c.contribution || 0), 1e-9);
+  const rows = a.top.map(c => { const f = FEAT[c.feature] || {label: c.feature, kind: "count"}; return `<tr class="click" data-f="${esc(c.feature)}" title="Show in the feature explorer">
+      <td><b>${esc(f.label)}</b></td><td><span class="arrow">${c.direction > 0 ? "↑" : "↓"}</span>${c.direction > 0 ? "above" : "below"} baseline</td>
+      <td class="num">${esc(fmtVal(f.kind, c.mu))}</td><td class="num">${esc(signed(f.kind, c.diff))}</td>
+      <td class="num">${c.days_exceeding} of ${c.window_days}</td><td class="num">${num(c.z, 2)}</td>
+      <td><span class="meter" style="--c:${cvar(a.state)}"><i style="width:${Math.round(c.contribution / maxC * 100)}%"></i></span><span class="num">${num(c.contribution, 2)}</span></td></tr>`; }).join("");
+  det.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="row">
+      <h3 style="margin:0;font-size:16px">${esc(dowOf(a.date))} ${esc(fmtDate(a.date))}</h3>
+      <span class="pattern"><span class="mark ${a.state}" style="--c:${cvar(a.state)}"></span>${esc(sl(a.state))} pattern</span>
+      <span class="muted">internal label, not shown to the person</span></div>
+      <div class="row">${fb}<button class="btn" id="zoom-alert">Zoom charts to this alert</button></div></div>
+    <div class="cap">Message as the person would receive it</div><div class="msg">${esc(a.message)}</div>
+    <div class="cap">Why it fired (for the researcher)</div>
+    <div class="rule"><span class="days">${days}</span>
+      <span class="sub">Raw daily score at or above ${M.threshold} on <b>${above} of the last ${sp.n} days</b> (the rule needs ${sp.k}), and the smoothed score was
+      <b>${num(a.score, 2)}</b> (threshold ${M.threshold}). No alert of this pattern in the previous ${sp.cooldown_days} days.</span></div>
+    <div class="scroll"><table><thead><tr><th>Top contributing feature</th><th>Change</th><th class="num">Baseline μ</th><th class="num">Mean change<br>on days outside</th>
+      <th class="num">Days outside<br>the band</th><th class="num">Latest z</th><th>Mean contribution<br>to the score</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="muted">No contributing features were stored for this alert.</td></tr>`}</tbody></table></div>
+    <div class="hint">The message names the same features, in the person's preferred tone. Click a row to open that feature in the explorer.</div>`;
+}
+function wireAlerts() {
+  $("#alist").addEventListener("click", e => { const b = e.target.closest("[data-id]"); if (b) selectAlert(b.dataset.id); });
+  $("#adetail").addEventListener("click", e => {
+    if (e.target.closest("#zoom-alert")) { aroundAlert(); return; }
+    const r = e.target.closest("tr[data-f]");
+    if (r && P().features[r.dataset.f]) { S.feature = r.dataset.f; $("#feat-sel").value = S.feature; aroundAlert(30); $("#s-feature").scrollIntoView(); }
+  });
+}
+
+// ------------------------------------------------------------------ feature explorer
+function renderFeatureControls() {
+  const p = P();
+  $("#feat-sel").innerHTML = Object.keys(p.features).map(f => `<option value="${esc(f)}">${esc((FEAT[f] || {label: f}).label)}${p.features[f].scored ? "" : " (measured, not scored)"}</option>`).join("");
+  $("#feat-sel").value = S.feature;
+}
+function renderFeature() {
+  const p = P(), f = S.feature, F = p.features[f], info = FEAT[f] || {label: f, kind: "count"}, el = $("#ft-main");
+  $$("#dt-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.dayType));
+  $$("#unit-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.unit));
+  if (!F) { el.innerHTML = `<div class="empty">No data for this feature.</div>`; return; }
+  const W = Math.max(320, el.clientWidth), H = 320, m = {l: 58, r: 16, t: 14, b: 26}, [i0, i1] = S.range;
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, sx = i => m.l + (i - i0) / Math.max(1, i1 - i0) * pw, z = S.unit === "z";
+  const types = S.dayType === "all" ? ["weekday", "weekend"] : [S.dayType], isT = (i, t) => (p.weekend[i] ? "weekend" : "weekday") === t;
+  const shown = i => types.some(t => isT(i, t));
+  const sens = STATES.map(st => ({st, v: F.scored && p.sens[st] ? p.sens[st][f] : null})).filter(o => o.v);
+  const edge = (o, i) => z ? o.v.s * o.v.tau : (F.mu[i] == null || F.sd[i] == null ? null : F.mu[i] + o.v.s * o.v.tau * F.sd[i]);
+  const val = i => z ? F.z[i] : F.x[i], base = i => z ? 0 : F.mu[i];
+  let lo = Infinity, hi = -Infinity; const see = v => { if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; } };
+  for (let i = i0; i <= i1; i++) if (shown(i)) { see(val(i)); see(base(i)); for (const o of sens) see(edge(o, i)); }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  const floor0 = !z && !info.kind.startsWith("clock") && info.kind !== "hour";   // edges below 0 are clipped
+  if (floor0) lo = Math.max(0, lo);
+  const padv = (hi - lo || 1) * 0.06, ticks = niceTicks(floor0 ? Math.max(0, lo - padv) : lo - padv, hi + padv, 6, z ? null : STEPS[info.kind]);
+  lo = ticks[0]; hi = ticks[ticks.length - 1];
+  const sy = v => m.t + ph - (v - lo) / (hi - lo) * ph, tick = v => z ? (v > 0 ? "+" : "") + v : info.kind === "minutes" ? Math.round(v) + " min" : fmtVal(info.kind, v).replace(" km", "");
+  let g = `<defs><clipPath id="ft-clip"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath></defs>` + daysGaps(p, i0, i1, i => F.x[i] == null, sx, m.t, ph);
+  g += ticks.map(t => `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${f1(sy(t))}" y2="${f1(sy(t))}"/><text x="${m.l - 8}" y="${f1(sy(t) + 4)}" text-anchor="end">${esc(tick(t))}</text>`).join("");
+  g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ph}" y2="${m.t + ph}"/>` + xAxis(p, i0, i1, sx, m.t + ph, W);
+  let body = "";
+  for (const st of STATES) for (const i of p.states[st].alert) if (i >= i0 && i <= i1) {
+    const on = (alertAt(p, st, i) || {}).id === S.alert;
+    body += `<line x1="${f1(sx(i))}" x2="${f1(sx(i))}" y1="${m.t}" y2="${m.t + ph}" stroke="${cvar(st)}" stroke-width="${on ? 2 : 1}" opacity="${on ? .9 : .4}"/>`;
+  }
+  types.forEach((t, k) => {
+    const idx = []; for (let i = i0; i <= i1; i++) if (isT(i, t)) idx.push(i);
+    for (const o of sens) body += ptsLine(idx.filter(i => edge(o, i) != null).map(i => [sx(i), sy(edge(o, i))]), cvar(o.st), k ? 1 : 1.5, k ? `stroke-dasharray="2 3" opacity=".6"` : `stroke-dasharray="6 3"`);
+    body += ptsLine(idx.filter(i => base(i) != null).map(i => [sx(i), sy(base(i))]), cvar("ink"), k ? 1.25 : 2, k ? `stroke-dasharray="2 3" opacity=".75"` : "");
+  });
+  const r = i1 - i0 > 400 ? 1.9 : i1 - i0 > 120 ? 2.4 : 3.2, ex = Object.fromEntries(STATES.map(st => [st, new Set((p.states[st].exceed || {})[f] || [])]));
+  let dots = "", hot = "";
+  for (let i = i0; i <= i1; i++) {
+    const v = val(i); if (v == null || !shown(i)) continue;
+    const hit = STATES.filter(st => ex[st].has(i));
+    if (!hit.length) dots += `<circle cx="${f1(sx(i))}" cy="${f1(sy(v))}" r="${r}"/>`;
+    else hot += marker(hit[0], sx(i), sy(v), r + 1.6, "ring") + (hit[1] ? `<circle cx="${f1(sx(i))}" cy="${f1(sy(v))}" r="${r + 4}" fill="none" stroke="${cvar(hit[1])}" stroke-width="1.5"/>` : "");
+  }
+  body += `<g fill="${cvar("dot")}">${dots}</g>${hot}`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(info.label)} against its baseline and tolerance band">${g}<g clip-path="url(#ft-clip)">${body}</g>` +
+    `<line class="cross" id="ft-cross" y1="${m.t}" y2="${m.t + ph}" visibility="hidden"/></svg>`;
+  G.ft = {m, W, pw, i0, i1, sx, edge, sens, z};
+  const two = types.length > 1, arrow = s => s > 0 ? "↑" : "↓";
+  let L = `<span class="i"><span class="key dot"></span>${z ? "daily z: (value − μ) / σ, each day against its own day type" : "daily value"}</span>` +
+    `<span class="i">${lkey(cvar("ink"))}baseline μ${z ? " (= 0)" : two ? " on weekdays" : ` on ${S.dayType}s`}</span>` + (two && !z ? `<span class="i">${lkey(cvar("ink"), "dotl thin")}baseline μ on weekends</span>` : "");
+  for (const o of sens) L += `<span class="i">${lkey(cvar(o.st), "dash thin")}${esc(sl(o.st))} band edge: μ ${o.v.s > 0 ? "+" : "−"} ${num(o.v.tau, 2)} σ (expected direction ${arrow(o.v.s)}${two && !z ? "; weekend edge dotted" : ""})</span>` +
+    `<span class="i">${keyOf(o.st)}day beyond that edge (counts towards the ${esc(sl(o.st).toLowerCase())} score)</span>`;
+  L += `<span class="i"><span class="key box"></span>no valid value</span>`;
+  $("#ft-legend").innerHTML = L;
+  $("#ft-note").textContent = !F.scored ? "This feature is measured and has a baseline, but it is left out of the score (deviation.adherence_in_score is off), so it has no tolerance band." :
+    !F.on ? "This feature is switched off for this persona (for example the phone is not carried), so it is not scored." :
+    "σ is the effective spread used for z (it includes the uncertainty of the baseline itself, so the band is wide in the first days and narrows). Only the side drawn counts: a change in the other direction adds nothing to that pattern's score. Vertical lines mark alert days.";
+}
+function featureTip(e) {
+  const p = P(), g = G.ft, el = $("#ft-main"); if (!g) return;
+  const i = idxAt(g, e.clientX, el), F = p.features[S.feature], info = FEAT[S.feature] || {kind: "count"}, c = $("#ft-cross");
+  if (!c) return;
+  c.setAttribute("x1", f1(g.sx(i))); c.setAttribute("x2", f1(g.sx(i))); c.setAttribute("visibility", "visible");
+  let h = `<div class="th">${dowOf(p.dates[i])} ${fmtDate(p.dates[i])} · ${p.weekend[i] ? "weekend" : "weekday"}</div>` +
+    trow(`<span class="key dot"></span>`, "value", F.x[i] == null ? "no valid value" : fmtVal(info.kind, F.x[i])) + trow(lkey(cvar("ink")), "baseline μ", fmtVal(info.kind, F.mu[i])) +
+    trow(`<span class="key line" style="--c:transparent"></span>`, "σ (effective)", fmtAmt(info.kind, F.sd[i])) + trow(`<span class="key line" style="--c:transparent"></span>`, "z", F.z[i] == null ? "–" : (F.z[i] > 0 ? "+" : "") + num(F.z[i], 2));
+  for (const o of g.sens) { const v = F.mu[i] == null ? null : F.mu[i] + o.v.s * o.v.tau * F.sd[i]; h += trow(lkey(cvar(o.st), "dash thin"), sl(o.st) + " edge", fmtVal(info.kind, v)); }
+  const hit = STATES.filter(st => ((p.states[st].exceed || {})[S.feature] || []).includes(i));
+  if (hit.length) h += `<div class="tn">Beyond the ${hit.map(s2 => sl(s2).toLowerCase()).join(" and ")} edge.</div>`;
+  showTip(h, e.clientX, e.clientY);
+}
+
+// ------------------------------------------------------------------ baseline learning
+function renderBaseline() {
+  const p = P(), b = p.baseline, el = $("#bl-body");
+  if (!b) { el.innerHTML = `<div class="card empty">No baseline history file for this persona.</div>`; return; }
+  const feats = Object.keys(b.lam).filter(f => p.features[f] && p.features[f].scored), n = p.dates.length - 1;
+  const lx = d => Math.log(1 + d), W = 250, H = 132, m = {l: 30, r: 10, t: 22, b: 22}, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const sx = d => m.l + lx(d) / lx(Math.max(1, n)) * pw, sy = v => m.t + ph - v * ph, dayTicks = [0, 3, 14, 60, 365].filter(d => d <= n);
+  const panels = feats.map(f => {
+    let g = [0, .5, 1].map(v => `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${m.l - 6}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`).join("");
+    g += dayTicks.map(d => `<line class="axis" x1="${f1(sx(d))}" x2="${f1(sx(d))}" y1="${m.t + ph}" y2="${m.t + ph + 3}"/><text x="${f1(sx(d))}" y="${H - 6}" text-anchor="middle">${d}</text>`).join("");
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${f1(sy(M.lambda_min))}" y2="${f1(sy(M.lambda_min))}" class="thr"/>`;
+    const wk = b.lam[f].weekday || [], we = b.lam[f].weekend || [];
+    const area = wk.length ? `<path d="M${f1(sx(0))} ${sy(0)}` + wk.map((v, d) => `L${f1(sx(d))} ${f1(sy(v ?? 0))}`).join("") + `L${f1(sx(wk.length - 1))} ${sy(0)}Z" fill="${cvar("accent-wash")}"/>` : "";
+    g += area + ptsLine(we.map((v, d) => v == null ? null : [sx(d), sy(v)]).filter(Boolean), cvar("accent"), 1.25, `stroke-dasharray="2 3"`) + ptsLine(wk.map((v, d) => v == null ? null : [sx(d), sy(v)]).filter(Boolean), cvar("accent"), 2);
+    const half = wk.findIndex(v => v != null && v <= .5);
+    g += `<text class="ttl" x="${m.l}" y="12">${esc((FEAT[f] || {label: f}).label)}</text><text x="${W - m.r - 4}" y="${m.t + 13}" text-anchor="end">${half > 0 ? "λ ≤ 0.5 from day " + half : "λ stays above 0.5"}</text>`;
+    g += `<rect class="hit" style="cursor:default" x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" data-lam="${esc(f)}"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Self-report share over time, ${esc(f)}">${g}</svg>`;
+  }).join("");
+  G.bl = {m, pw, W, n, lx};
+  const rows = b.rows.filter(r => r.day_type === S.blType && p.features[r.feature]).map(r => {
+    const info = FEAT[r.feature] || {label: r.feature, kind: "count"}, src = s2 => `<span class="badge ${s2 === "answer" ? "answer" : ""}">${s2 === "answer" ? "answer" : "population"}</span>`;
+    const off = !r.enabled || !p.features[r.feature].scored;
+    return `<tr class="${off ? "off" : ""}"><td><b>${esc(info.label)}</b>${!r.enabled ? ` <span class="badge">off</span>` : !p.features[r.feature].scored ? ` <span class="badge">not scored</span>` : ""}</td>
+      <td class="num sepl">${esc(fmtVal(info.kind, r.sr))}</td><td>${src(r.source_mean)}</td><td class="num">± ${esc(fmtAmt(info.kind, r.sr_sigma))}</td><td>${src(r.source_sigma)}</td><td class="num">${num(r.k, 1)}</td>
+      <td class="num sepl">${esc(fmtVal(info.kind, r.x_bar))}</td><td class="num">${r.s == null ? "–" : "± " + esc(fmtAmt(info.kind, r.s))}</td><td class="num">${int(r.n_days)}</td>
+      <td class="num sepl">${num(r.lam, 2)}</td><td class="num"><b>${esc(fmtVal(info.kind, r.mu))}</b></td></tr>`; }).join("");
+  el.innerHTML = `<div class="card"><h3>Self-report share λ over time</h3>
+      <div class="legend"><span class="i">${lkey(cvar("accent"))}λ on weekdays</span><span class="i">${lkey(cvar("accent"), "dotl thin")}λ on weekends</span>
+        <span class="i">${lkey(cvar("ink2"), "dash thin")}floor λ<sub>min</sub> = ${M.lambda_min}</span><span class="i muted">x: days since onboarding (log scale); y: λ, 1 = self-report only</span></div>
+      <div class="sm-grid" id="lam-grid">${panels}</div>
+      <div class="hint">λ falls as valid days accumulate (n), faster for features whose self-report is worth fewer days (k). It only moves on days with valid data for that feature and day type.</div></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Day 0 and now</h3>
+      <div class="seg small" id="bl-seg"><button data-v="weekday" aria-pressed="${S.blType === "weekday"}">Weekday baseline</button><button data-v="weekend" aria-pressed="${S.blType === "weekend"}">Weekend baseline</button></div></div>
+      <p class="sub" style="margin:4px 0 8px">Day-0 values come from an onboarding answer where one was given and usable, otherwise from the population fallback (hand-set placeholders).
+        “Now” is the baseline as of ${esc(fmtDate(b.as_of))}, from earlier days only.</p>
+      <div class="scroll"><table><thead><tr><th rowspan="2">Feature</th><th colspan="5" class="grp sepl">Day 0: self-report part</th><th colspan="3" class="grp sepl">Sensor part now</th><th colspan="2" class="grp sepl">Blend now</th></tr>
+        <tr><th class="num sepl">Typical value</th><th>from</th><th class="num">Spread</th><th>from</th><th class="num" title="How many days of data the self-report is worth">k (days)</th>
+        <th class="num sepl">Median</th><th class="num">Spread</th><th class="num">Valid days</th><th class="num sepl">λ</th><th class="num">Baseline μ</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+function wireBaseline() {
+  const el = $("#bl-body");
+  el.addEventListener("click", e => { const b = e.target.closest("#bl-seg button"); if (b) { S.blType = b.dataset.v; renderBaseline(); } });
+  el.addEventListener("pointermove", e => {
+    const r = e.target.closest && e.target.closest("[data-lam]"); if (!r) return;
+    const g = G.bl, box = r.getBoundingClientRect(), fr = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+    const d = Math.max(0, Math.min(g.n, Math.round(Math.exp(fr * g.lx(Math.max(1, g.n))) - 1))), lam = P().baseline.lam[r.dataset.lam], p = P();
+    showTip(`<div class="th">${esc((FEAT[r.dataset.lam] || {label: r.dataset.lam}).label)} · day ${d} (${fmtDate(p.dates[d])})</div>` +
+      trow(lkey(cvar("accent")), "λ weekday", num((lam.weekday || [])[d], 2)) + trow(lkey(cvar("accent"), "dotl thin"), "λ weekend", num((lam.weekend || [])[d], 2)), e.clientX, e.clientY);
+    tip.dataset.auto = "1";
+  });
+}
+
+// ------------------------------------------------------------------ sensitivity profile
+function renderSens() {
+  const p = P(), el = $("#sens-body"), feats = Object.keys(p.features);
+  const cell = (st, f) => { const v = (p.sens[st] || {})[f]; if (!v) return `<td class="sepl" colspan="3"></td>`;
+    if (!p.features[f].scored) return `<td class="sepl muted" colspan="3">measured, not scored</td>`;
+    return `<td class="sepl"><span class="arrow" title="${v.s > 0 ? "higher / later than baseline" : "lower / earlier than baseline"}">${v.s > 0 ? "↑" : "↓"}</span>
+      <span class="meter ${v.source === "answer" ? "" : "hollow"}" style="--c:${cvar(st)}"><i style="width:${Math.round(v.w * 100)}%"></i></span><span class="num">${num(v.w, 2)}</span></td>
+      <td class="num">${num(v.tau, 2)}</td><td><span class="badge ${v.source === "answer" ? "answer" : ""}">${esc(v.source)}</span>${v.boosted ? ` <span class="badge first" title="Named as one of the first things to change: w × ${M.first_signs_boost}, capped at 1">first sign × ${M.first_signs_boost}</span>` : ""}</td>`; };
+  const rows = feats.map(f => `<tr class="${p.features[f].scored ? "" : "off"}"><td><b>${esc((FEAT[f] || {label: f}).label)}</b></td>${STATES.map(st => cell(st, f)).join("")}</tr>`).join("");
+  const quotes = p.quotes.map(q => `<blockquote><span class="q">${esc(q.title)}</span>“${esc(q.text)}”</blockquote>`).join("");
+  const confirmed = p.alerts.some(a => a.feedback && a.feedback.confirmed);
+  el.innerHTML = `<div class="card"><div class="legend">
+      <span class="i"><span class="key solid"></span>w from the person's answers</span><span class="i"><span class="key hollow"></span>w from the population fallback (answers too vague or missing)</span>
+      <span class="i"><span class="badge first">first sign</span>boosted because the person said it changes first</span><span class="i"><b class="arrow">↑</b>/<b class="arrow">↓</b> expected direction of change</span></div>
+    <div class="scroll"><table><thead><tr><th rowspan="2">Feature</th>${STATES.map(st => `<th colspan="3" class="grp sepl"><span class="pattern">${keyOf(st)}${esc(sl(st))} pattern</span></th>`).join("")}</tr>
+      <tr>${STATES.map(() => `<th class="sepl">Direction and weight w</th><th class="num">Band τ (SDs)</th><th>Source</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="hint">τ = ${M.tau_max} − (${M.tau_max} − ${M.tau_min}) · w. ${confirmed ? "Confirmed alerts adjust w for the days after the confirmation; the table shows the onboarding values." : "Shown as computed from onboarding; confirmed alerts would adjust w afterwards."}</div>
+    ${quotes ? `<details style="margin-top:10px"><summary>What the person wrote at onboarding (the text these weights were scored from)</summary><div style="margin-top:8px">${quotes}</div></details>` : ""}</div>`;
+}
+
+// ------------------------------------------------------------------ evaluation
+const table = name => { const t = (DATA.metrics.tables || {})[name]; return t ? t.rows.map(r => Object.fromEntries(t.columns.map((c, j) => [c, r[j]]))) : null; };
+const uniq = a => [...new Set(a)];
+const kindColor = k => STATES.includes(k) ? cvar(k) : cvar("ink2");
+function settingStyle(name) {
+  const s = String(name), c = s.startsWith("sr_only") ? cvar("mode-sr") : s.startsWith("sensor_only") ? cvar("mode-sensor") : s.startsWith("blended") ? cvar("mode-blended") : cvar("muted");
+  return {c, dash: s.includes("sensitivity off") ? "6 4" : s.includes("suppress") ? "1.5 3.5" : "", cls: s.includes("sensitivity off") ? "dash" : s.includes("suppress") ? "dotl" : ""};
+}
+const meter = (v, color, lo, hi, hollow) => v == null ? `<span class="muted">–</span>` : `<span style="white-space:nowrap"><span class="meter ${hollow ? "hollow" : ""}" style="--c:${color};width:64px"><i style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></i>` +
+  (lo != null && hi != null ? `<span class="ci" style="left:${Math.round(lo * 100)}%;width:${Math.max(1, Math.round((hi - lo) * 100))}%"></span>` : "") + `</span><span class="num">${pct(v)}</span></span>`;
+function panelAxes(W, H, m, xt, yt, sx, sy, xfmt, yfmt, xlabel) {
+  return yt.map(t => `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${f1(sy(t))}" y2="${f1(sy(t))}"/><text x="${m.l - 6}" y="${f1(sy(t) + 4)}" text-anchor="end">${yfmt(t)}</text>`).join("") +
+    `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}"/>` +
+    xt.map(t => `<line class="axis" x1="${f1(sx(t))}" x2="${f1(sx(t))}" y1="${H - m.b}" y2="${H - m.b + 3}"/><text x="${f1(sx(t))}" y="${H - m.b + 15}" text-anchor="middle">${xfmt(t)}</text>`).join("") +
+    (xlabel ? `<text x="${m.l + (W - m.l - m.r) / 2}" y="${H - 4}" text-anchor="middle">${esc(xlabel)}</text>` : "");
+}
+function renderEval() {
+  const el = $("#eval-body"), T = DATA.metrics.tables || {}; let h = "";
+  const epi = table("episodes_summary"), fa = table("false_alarms"), conf = table("confounders_summary"), cal = table("calibration"), oc = table("operating_curve"), dose = table("dose_response");
+  const settings = uniq([...(epi || []), ...(conf || []), ...(fa || [])].map(r => r.setting).filter(Boolean)), sel = $("#set-sel");
+  if (!S.setting || !settings.includes(S.setting)) S.setting = settings.includes("blended") ? "blended" : settings[0] || null;
+  sel.innerHTML = settings.map(s => `<option>${esc(s)}</option>`).join(""); sel.value = S.setting || ""; sel.parentElement.style.display = settings.length ? "" : "none";
+  const mark = n => n === S.persona ? ` style="text-decoration:underline;text-underline-offset:3px"` : "";
+
+  if (cal) {
+    const per = uniq(cal.map(r => r.persona)), ths = uniq(cal.map(r => r.threshold)).sort((a, b) => a - b), tgt = M.target_false_alerts_per_30d, key = "per30_observed" in cal[0] ? "per30_observed" : "per30_calendar";
+    const mx = Math.max(tgt * 1.5, ...cal.map(r => r[key] || 0));
+    const rows = ths.map(t => `<tr class="${t === M.threshold ? "hl" : ""}"><td class="num">${num(t, 2)}${t === M.threshold ? " ◀ in use" : ""}</td>` + per.map(n => { const r = cal.find(x => x.persona === n && x.threshold === t), v = r ? r[key] : null;
+      return `<td class="sepl">${v == null ? "–" : `<span class="meter" style="--c:${cvar("ink2")};width:90px"><i style="width:${Math.round(v / mx * 100)}%"></i><span class="t" style="left:${Math.round(tgt / mx * 100)}%"></span></span><span class="num">${num(v, 2)}</span>${v > tgt ? ` <span class="badge">above target</span>` : ""}`}</td>`; }).join("") + "</tr>").join("");
+    h += `<div class="card"><h3>Threshold calibration</h3><p class="sub">False alerts per 30 observed days on unmodified data, by alert threshold. The threshold in use is the lowest with at most ${tgt} for every persona (the tick on each bar); it was fixed before any injected episode was scored.</p>
+      <div class="scroll"><table><thead><tr><th class="num">Threshold</th>${per.map(n => `<th class="sepl"${mark(n)}>${esc(pretty(n))}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+
+  if (epi && S.setting) {
+    const rowsS = epi.filter(r => r.setting === S.setting), per = uniq(rowsS.map(r => r.persona)), kinds = uniq(rowsS.map(r => r.kind)), days = uniq(rowsS.map(r => r.start_day)).sort((a, b) => a - b);
+    const hasCI = rowsS.some(r => r.det_lo != null && r.det_hi != null), W = 340, H = 190, m = {l: 38, r: 12, t: 26, b: 34}, pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const sx = d => m.l + (days.indexOf(d) + .5) / days.length * pw, sy = v => m.t + ph - v * ph;
+    const panels = per.map(n => {
+      let g = panelAxes(W, H, m, days, [0, .5, 1], sx, sy, d => "day " + d, pct, "episode starts this long after onboarding");
+      kinds.forEach((k, ki) => { const off = (ki - (kinds.length - 1) / 2) * 12, rs = days.map(d => rowsS.find(r => r.persona === n && r.kind === k && r.start_day === d)).filter(Boolean);
+        g += ptsLine(rs.map(r => [sx(r.start_day) + off, sy(r.detection_rate)]), kindColor(k), 2, `opacity=".45"`);
+        for (const r of rs) { const x = sx(r.start_day) + off, y = sy(r.detection_rate);
+          if (r.det_lo != null && r.det_hi != null) g += `<line x1="${f1(x)}" x2="${f1(x)}" y1="${f1(sy(r.det_lo))}" y2="${f1(sy(r.det_hi))}" stroke="${kindColor(k)}" stroke-width="1.5"/>`;
+          g += marker(k, x, y, 5) + `<circle class="hit" style="cursor:default" cx="${f1(x)}" cy="${f1(y)}" r="12" ${tipAttr([`${pretty(n)} · ${sl(k)} episode from day ${r.start_day}`, `detected: ${pct(r.detection_rate)}`, hasCI && r.det_lo != null ? `95% interval: ${pct(r.det_lo)} to ${pct(r.det_hi)}` : "", `trials: ${r.trials}`, r.median_delay_days != null ? `median delay: ${num(r.median_delay_days, 1)} days` : "", r.wrong_state_rate != null ? `other pattern alerted: ${pct(r.wrong_state_rate)}` : ""])}/>`; } });
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Detection rate by start day, ${esc(n)}"><text class="ttl" x="${m.l}" y="14"${mark(n)}>${esc(pretty(n))}</text>${g}</svg>`; }).join("");
+    h += `<div class="card"><h3>Detection by start day <span class="muted" style="font-weight:400">· ${esc(S.setting)}</span></h3><p class="sub">Share of injected episodes followed by an alert of the matching pattern${hasCI ? ", with Wilson intervals" : ""}. Few trials per point: read the direction, not the decimals.</p>
+      <div class="legend">${kinds.map(k => `<span class="i">${STATES.includes(k) ? keyOf(k) : `<span class="key dot" style="--c:${kindColor(k)}"></span>`}injected ${esc(sl(k).toLowerCase())} episode</span>`).join("")}</div><div class="pm-grid">${panels}</div></div>`;
+  }
+
+  if (epi) {
+    const per = uniq(epi.map(r => r.persona)), sets = uniq(epi.map(r => r.setting)), kinds = uniq(epi.map(r => r.kind));
+    const agg = (n, s, k) => { const rs = epi.filter(r => r.persona === n && r.setting === s && r.kind === k), t = rs.reduce((a, r) => a + (r.trials || 1), 0); return rs.length ? rs.reduce((a, r) => a + r.detection_rate * (r.trials || 1), 0) / t : null; };
+    const rows = sets.map(s => { const st = settingStyle(s); return `<tr class="${s === S.setting ? "hl" : ""}"><td><span class="i" style="display:inline-flex;align-items:center;gap:7px">${lkey(st.c, st.cls)}${esc(s)}</span></td>` + per.map(n => kinds.map((k, j) => `<td class="${j ? "" : "sepl"}">${meter(agg(n, s, k), kindColor(k))}</td>`).join("") +
+      `<td class="num">${(() => { const r = (fa || []).find(x => x.persona === n && x.setting === s); return r ? num(r.per30_observed ?? r.per30_calendar, 2) : "–"; })()}</td>`).join("") + "</tr>"; }).join("");
+    h += `<div class="card"><h3>Ablation comparison</h3><p class="sub">Share of injected episodes detected, over all start days, per setting (baseline mode, sensitivity on or off, alerts suppressed on tagged days), next to false alerts per 30 observed days on unmodified data.</p>
+      <div class="scroll"><table><thead><tr><th rowspan="2">Setting</th>${per.map(n => `<th colspan="${kinds.length + 1}" class="grp sepl"${mark(n)}>${esc(pretty(n))}</th>`).join("")}</tr>
+      <tr>${per.map(() => kinds.map((k, j) => `<th class="${j ? "" : "sepl"}">${esc(sl(k))}</th>`).join("") + `<th class="num">False / 30 d</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+
+  if (conf && S.setting) {
+    const rs = conf.filter(r => r.setting === S.setting), per = uniq(rs.map(r => r.persona)), combos = uniq(rs.map(r => r.kind + "|" + r.tagged));
+    const rows = combos.map(c => { const [k, tg] = c.split("|"); return `<tr><td><b>${esc(pretty(k))} week</b></td><td>${tg === "true" ? "tagged by the user" : "not tagged"}</td>` + per.map(n => { const r = rs.find(x => x.persona === n && x.kind === k && String(x.tagged) === tg);
+      return r ? `<td class="sepl">${meter(r.share_with_alert, cvar("ink2"))}</td><td class="num">${num(r.extra_alerts_per30, 2)}</td>` : `<td class="sepl">–</td><td>–</td>`; }).join("") + "</tr>"; }).join("");
+    h += `<div class="card"><h3>Confounders <span class="muted" style="font-weight:400">· ${esc(S.setting)}</span></h3><p class="sub">Injected travel and exam weeks, which change routines without being the patterns of interest. “Extra alerts” were not present without the injection.</p>
+      <div class="scroll"><table><thead><tr><th rowspan="2">Injected week</th><th rowspan="2">Tag</th>${per.map(n => `<th colspan="2" class="grp sepl"${mark(n)}>${esc(pretty(n))}</th>`).join("")}</tr>
+      <tr>${per.map(() => `<th class="sepl">Weeks with an alert</th><th class="num">Extra alerts / 30 d</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+
+  if (oc && oc.length) {
+    const per = uniq(oc.map(r => r.persona)), sets = uniq(oc.map(r => r.setting)), W = 340, H = 230, m = {l: 40, r: 14, t: 26, b: 38}, pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const xt = niceTicks(0, Math.max(M.target_false_alerts_per_30d * 1.2, ...oc.map(r => r.false_alerts_per30 || 0)), 4), xmax = xt[xt.length - 1], sx = v => m.l + v / xmax * pw, sy = v => m.t + ph - v * ph;
+    const panels = per.map(n => {
+      let g = panelAxes(W, H, m, xt, [0, .5, 1], sx, sy, v => +v.toFixed(2), pct, "false alerts per 30 days"), top = "";
+      g += `<line x1="${f1(sx(M.target_false_alerts_per_30d))}" x2="${f1(sx(M.target_false_alerts_per_30d))}" y1="${m.t}" y2="${m.t + ph}" class="thr"/>`;
+      for (const s of sets) { const st = settingStyle(s), rs = oc.filter(r => r.persona === n && r.setting === s && r.detection_rate != null && r.false_alerts_per30 != null).sort((a, b) => a.threshold - b.threshold);
+        g += ptsLine(rs.map(r => [sx(r.false_alerts_per30), sy(r.detection_rate)]), st.c, s === S.setting ? 2.5 : 1.5, (st.dash ? `stroke-dasharray="${st.dash}"` : "") + (s === S.setting ? "" : ` opacity=".8"`));
+        for (const r of rs) { const x = sx(r.false_alerts_per30), y = sy(r.detection_rate), cur = s === S.setting && Math.abs(r.threshold - M.threshold) < 1e-9;
+          top += (cur ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="5.5" fill="${st.c}" class="ring"/><circle cx="${f1(x)}" cy="${f1(y)}" r="8.5" fill="none" stroke="${cvar("ink")}" stroke-width="1.5"/>` : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.5" fill="${st.c}"/>`) +
+            `<circle class="hit" style="cursor:default" cx="${f1(x)}" cy="${f1(y)}" r="9" ${tipAttr([`${pretty(n)} · ${s}`, `threshold: ${r.threshold}${cur ? " (in use)" : ""}`, `detected: ${pct(r.detection_rate)}`, `false alerts / 30 d: ${num(r.false_alerts_per30, 2)}`])}/>`; } }
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Detection against false alerts, ${esc(n)}"><text class="ttl" x="${m.l}" y="14"${mark(n)}>${esc(pretty(n))}</text>${g}${top}</svg>`; }).join("");
+    h += `<div class="card"><h3>Operating curve</h3><p class="sub">Detection rate against false alerts as the alert threshold varies; each point is one threshold. Up and to the left is better.</p>
+      <div class="legend">${sets.map(s => { const st = settingStyle(s); return `<span class="i">${lkey(st.c, st.cls)}${esc(s)}</span>`; }).join("")}
+        <span class="i"><span class="key dot" style="--c:transparent;box-shadow:0 0 0 1.5px var(--ink)"></span>threshold in use (${M.threshold}), for the selected setting</span><span class="i">${lkey(cvar("ink2"), "dash thin")}false-alert target (${M.target_false_alerts_per_30d} / 30 d)</span></div><div class="pm-grid">${panels}</div></div>`;
+  }
+
+  if (dose && dose.length) {
+    const starts = uniq(dose.map(r => r.start_day)).filter(v => v != null).sort((a, b) => a - b);
+    if (!starts.includes(S.doseStart)) S.doseStart = starts.length ? starts[Math.min(1, starts.length - 1)] : null;
+    const rsAll = dose.filter(r => S.doseStart == null || r.start_day === S.doseStart), per = uniq(rsAll.map(r => r.persona)), kinds = uniq(rsAll.map(r => r.kind));
+    const W = 340, H = 220, m = {l: 40, r: 14, t: 26, b: 38}, pw = W - m.l - m.r, ph = H - m.t - m.b, xs = dose.map(r => r.scale), xt = niceTicks(Math.min(0, ...xs), Math.max(...xs), 5), x0 = xt[0], x1 = xt[xt.length - 1];
+    const sx = v => m.l + (v - x0) / (x1 - x0 || 1) * pw, sy = v => m.t + ph - v * ph;
+    const panels = per.map(n => {
+      let g = panelAxes(W, H, m, xt, [0, .5, 1], sx, sy, v => "×" + +v.toFixed(2), pct, "size of the injected change (1 = as configured)"), top = "";
+      if (x0 <= 1 && x1 >= 1) g += `<line x1="${f1(sx(1))}" x2="${f1(sx(1))}" y1="${m.t}" y2="${m.t + ph}" class="thr"/>`;
+      for (const k of kinds) { const rs = rsAll.filter(r => r.persona === n && r.kind === k && r.detection_rate != null).sort((a, b) => a.scale - b.scale), ci = rs.filter(r => r.det_lo != null && r.det_hi != null);
+        if (ci.length > 1) g += `<path d="${ci.map((r, j) => (j ? "L" : "M") + f1(sx(r.scale)) + " " + f1(sy(r.det_hi))).join("") + ci.slice().reverse().map(r => "L" + f1(sx(r.scale)) + " " + f1(sy(r.det_lo))).join("")}Z" fill="${cvar(STATES.includes(k) ? k + "-wash" : "gap")}"/>`;
+        g += ptsLine(rs.map(r => [sx(r.scale), sy(r.detection_rate)]), kindColor(k), 2);
+        for (const r of rs) top += marker(k, sx(r.scale), sy(r.detection_rate), 4.5) + `<circle class="hit" style="cursor:default" cx="${f1(sx(r.scale))}" cy="${f1(sy(r.detection_rate))}" r="10" ${tipAttr([`${pretty(n)} · ${sl(k)} episode ×${r.scale}`, `detected: ${pct(r.detection_rate)}`, r.det_lo != null ? `95% interval: ${pct(r.det_lo)} to ${pct(r.det_hi)}` : "", r.trials != null ? `trials: ${r.trials}` : "", r.start_day != null ? `start day: ${r.start_day}` : ""])}/>`; }
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Detection by episode size, ${esc(n)}"><text class="ttl" x="${m.l}" y="14"${mark(n)}>${esc(pretty(n))}</text>${g}${top}</svg>`; }).join("");
+    h += `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Detection by size of the change</h3>${starts.length > 1 ? `<div class="row"><span class="muted">Episode starts on</span><div class="seg small" id="dose-seg">${starts.map(d => `<button data-v="${d}" aria-pressed="${d === S.doseStart}">day ${d}</button>`).join("")}</div></div>` : ""}</div>
+      <p class="sub" style="margin-top:4px">Detection rate as the injected episode is scaled down or up, with its confidence interval (shaded). A method that works should rise with the size of the change.</p>
+      <div class="legend">${kinds.map(k => `<span class="i">${STATES.includes(k) ? keyOf(k) : `<span class="key dot" style="--c:${kindColor(k)}"></span>`}injected ${esc(sl(k).toLowerCase())} episode</span>`).join("")}<span class="i">${lkey(cvar("ink2"), "dash thin")}configured size</span></div><div class="pm-grid">${panels}</div></div>`;
+  }
+
+  if (DATA.metrics.summary) h += `<div class="card"><details><summary>Full evaluation report (metrics/summary.md)</summary><pre class="md">${esc(DATA.metrics.summary)}</pre></details></div>`;
+  el.innerHTML = h || `<div class="card empty">No evaluation results yet. Run <code>python -m pipeline evaluate</code>.</div>`;
+}
+
+// ------------------------------------------------------------------ wiring
+function applyTheme(t) { document.documentElement.dataset.theme = t; $("#theme-btn").textContent = t === "dark" ? "Light theme" : "Dark theme"; }
+function init() {
+  const hash = Object.fromEntries(location.hash.slice(1).split("&").filter(Boolean).map(kv => kv.split("=").map(decodeURIComponent)));
+  let theme = hash.theme; try { theme = theme || localStorage.getItem("mb-theme"); } catch (e) {}
+  applyTheme(theme === "dark" || theme === "light" ? theme : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  $("#theme-btn").addEventListener("click", () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; applyTheme(t); try { localStorage.setItem("mb-theme", t); } catch (e) {} });
+  $("#persona-seg").innerHTML = NAMES.map(n => `<button data-p="${esc(n)}">${esc(pretty(n))}</button>`).join("");
+  $("#persona-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setPersona(b.dataset.p); });
+  $("#range-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const n = P().dates.length - 1;
+    if (b.dataset.r === "all") setRange(0, n); else if (b.dataset.r === "alert") aroundAlert(); else setRange(0, Math.min(n, +b.dataset.r - 1)); });
+  $("#raw-chk").addEventListener("change", e => { S.showRaw = e.target.checked; renderTimeline(); });
+  $("#feat-sel").addEventListener("change", e => { S.feature = e.target.value; renderFeature(); });
+  $("#dt-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { S.dayType = b.dataset.v; renderFeature(); } });
+  $("#unit-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { S.unit = b.dataset.v; renderFeature(); } });
+  $("#set-sel").addEventListener("change", e => { S.setting = e.target.value; renderEval(); });
+  $("#eval-body").addEventListener("click", e => { const b = e.target.closest("#dose-seg button"); if (b) { S.doseStart = +b.dataset.v; renderEval(); } });
+  const ft = $("#ft-main"); ft.addEventListener("pointermove", featureTip);
+  ft.addEventListener("pointerleave", () => { hideTip(); const c = $("#ft-cross"); if (c) c.setAttribute("visibility", "hidden"); });
+  wireTimeline(); wireOverview(); wireAlerts(); wireBaseline();
+  let rz = 0; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { renderOverview(); renderRange(); }, 120); });
+  setPersona(DATA.personas[hash.persona] ? hash.persona : NAMES[0]);
+  if (hash.alert && P().alerts.some(a => a.id === hash.alert)) selectAlert(hash.alert);
+  if (hash.range === "alert") aroundAlert(); else if (+hash.range > 0) setRange(0, +hash.range - 1);
+  if (hash.unit === "z") { S.unit = "z"; renderFeature(); }
+}
+init();
+</script>
+</body>
+</html>

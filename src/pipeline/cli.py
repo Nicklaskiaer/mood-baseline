@@ -2,8 +2,9 @@
 
     run --persona NAME     end to end for one persona: features (if needed) -> onboarding ->
                            baseline -> daily scores -> alerts and messages -> figures
-    all                    features, `run` for every persona, then `evaluate`
+    all                    features, `run` for every persona, then `evaluate` and `dashboard`
     evaluate               threshold calibration, injected episodes/confounders, ablations, paper figures
+    dashboard              one self-contained HTML page (outputs/dashboard.html) from the outputs above
     features | onboard | baseline | download-model   single steps (see --help)
 
 Everything is driven by config/pipeline.yaml (+ the other files in config/).
@@ -141,7 +142,7 @@ def cmd_run(config_path: str, persona: str, mode: str = "blended", sensitivity_o
 def cmd_evaluate(config_path: str, scorer=None) -> None:
     from .baseline import load_population_priors
     from .evaluate import SETTINGS, Ctx, calibrate, evaluate, setting_name, write_report
-    from .plots import plot_ablation, plot_band, plot_scores
+    from .plots import plot_ablation, plot_band, plot_dose_response, plot_operating_curve, plot_scores
     from .questions import load_bank
     from .replay import replay
     from .simulate import inject, shift_to_coverage
@@ -180,7 +181,19 @@ def cmd_evaluate(config_path: str, scorer=None) -> None:
         plot_band(res.scored, res.sensitivities, feature, c.persona, figs / f"paper_band_{c.persona}.png", eps)
     main_settings = [setting_name(m, s, x) for m, s, x in SETTINGS[:3]] + [setting_name("blended", False)]
     plot_ablation(results["episodes_summary"], main_settings, figs / "paper_ablation.png")
+    plot_operating_curve(results["operating_curve"], main_settings, threshold, figs / "paper_operating_curve.png")
+    plot_dose_response(results["dose_response"], figs / "paper_dose_response.png")
     log.info("wrote paper figures to %s", figs)
+
+
+def cmd_dashboard(config_path: str, out_path: str | None = None) -> None:
+    from .dashboard import build_dashboard
+
+    try:
+        path = build_dashboard(load_config(config_path), Path(out_path) if out_path else None)
+    except FileNotFoundError as e:
+        raise SystemExit(str(e)) from e
+    log.info("wrote %s (%.1f MB)", path, path.stat().st_size / 1e6)
 
 
 def cmd_all(config_path: str) -> None:
@@ -193,6 +206,7 @@ def cmd_all(config_path: str) -> None:
     for persona in _personas():
         cmd_run(config_path, persona, scorer=scorer)
     cmd_evaluate(config_path, scorer=scorer)
+    cmd_dashboard(config_path)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -206,8 +220,10 @@ def main(argv: list[str] | None = None) -> None:
     rn.add_argument("--persona", required=True, choices=_personas())
     rn.add_argument("--mode", default="blended", choices=["blended", "sr_only", "sensor_only"])
     rn.add_argument("--no-sensitivity", action="store_true", help="ablation: equal weights for all features")
-    sub.add_parser("all", help="features, run for every persona, then evaluate")
+    sub.add_parser("all", help="features, run for every persona, then evaluate and build the dashboard")
     sub.add_parser("evaluate", help="calibrate, inject episodes/confounders, metrics, ablations, figures")
+    db = sub.add_parser("dashboard", help="build the interactive HTML dashboard from the existing outputs")
+    db.add_argument("--out", help="output file (default: outputs/dashboard.html)")
     f = sub.add_parser("features", help="(re)build daily features and the overview plot")
     f.add_argument("--force", action="store_true")
     on = sub.add_parser("onboard", help="score a persona's answers and print the profile")
@@ -223,6 +239,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_all(args.config)
     elif args.command == "evaluate":
         cmd_evaluate(args.config)
+    elif args.command == "dashboard":
+        cmd_dashboard(args.config, args.out)
     elif args.command == "features":
         step_features(load_config(args.config), args.config, force=True)
     elif args.command == "onboard":

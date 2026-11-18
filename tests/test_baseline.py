@@ -266,3 +266,91 @@ def test_delayed_baseline_counts_fewer_days(cfg, bank, pop):
     assert (n0, n7) == (29, 22)
     assert row(h7, START + timedelta(days=7))["n_days"] == 0   # day 7 still pure self-report
     assert row(h7, START + timedelta(days=8))["n_days"] == 1
+
+
+# ---------------------------------------------------------------- rolling window
+
+def with_window(cfg, window, delay=0):
+    return cfg.model_copy(update={"baseline": cfg.baseline.model_copy(
+        update={"window_days": window, "delay_days": delay})})
+
+
+def day_rows(h, i, feature="sleep_duration"):
+    return h[(h["date"] == pd.Timestamp(START + timedelta(days=i))) & (h["feature"] == feature)]
+
+
+def test_window_off_is_the_previous_behaviour(cfg, bank, pop):
+    assert cfg.baseline.window_days == 0                  # off by default
+    df = features(40, sleep=[5.0 + (i * 7) % 5 for i in range(40)])
+    onb = onboarding(SLEEP_ANSWER)
+    pd.testing.assert_frame_equal(hist_for(df, onb, cfg, bank, pop),
+                                  hist_for(df, onb, with_window(cfg, 10_000), bank, pop))   # a window longer than the data
+    h = hist_for(df, onb, cfg, bank, pop)
+    assert [row(h, START + timedelta(days=i))["n_days"] for i in range(5)] == [0, 1, 2, 3, 4]
+
+
+def test_window_keeps_exactly_the_last_window_days(cfg, bank, pop):
+    w = 10
+    sleep = [4.0 + 0.1 * i for i in range(40)]             # a ramp, so the median shows which days are in
+    df = features(40, sleep=sleep)
+    h = hist_for(df, onboarding(SLEEP_ANSWER), with_window(cfg, w), bank, pop)
+    for i in range(1, 40):
+        for dt in ("weekday", "weekend"):
+            inside = [sleep[e] for e in range(max(0, i - w), i) if df["day_type"].iloc[e] == dt]
+            r = row(h, START + timedelta(days=i), day_type=dt)
+            assert r["n_days"] == len(inside)
+            if inside:
+                assert r["x_bar"] == pytest.approx(np.sort(inside)[(len(inside) - 1) // 2])   # lower median
+
+
+def test_day_leaves_the_window_but_not_before(cfg, bank, pop):
+    w = 10
+    a = features(40, sleep=[4.0 + 0.1 * i for i in range(40)])
+    b = a.copy()
+    b.loc[b.index[2], "sleep_duration"] = 50.0             # a Wednesday
+    onb, c = onboarding(SLEEP_ANSWER), with_window(cfg, w)
+    ha, hb = (hist_for(x, onb, c, bank, pop) for x in (a, b))
+    # Day 2 is in the window of days 3 .. 2 + w and gone from day 3 + w on.
+    assert not day_rows(ha, 2 + w).equals(day_rows(hb, 2 + w))
+    pd.testing.assert_frame_equal(ha[ha["date"] >= pd.Timestamp(START + timedelta(days=3 + w))].reset_index(drop=True),
+                                  hb[hb["date"] >= pd.Timestamp(START + timedelta(days=3 + w))].reset_index(drop=True))
+    # Without a window the day stays for good.
+    na, nb = (hist_for(x, onb, cfg, bank, pop) for x in (a, b))
+    assert not day_rows(na, 39).equals(day_rows(nb, 39))
+
+
+def test_window_and_delay_combine(cfg, bank, pop):
+    w, delay = 10, 3
+    a = features(40, sleep=[4.0 + 0.1 * i for i in range(40)])
+    onb, c = onboarding(SLEEP_ANSWER), with_window(cfg, w, delay)
+    ha = hist_for(a, onb, c, bank, pop)
+    # Day e counts for days e + delay + 1 .. e + delay + w. A median needs the spike on the right
+    # side: a low one moves it when the window is young (3 days), a high one when it is full.
+    first, last = 2 + delay + 1, 2 + delay + w
+    for spike, edge in ((0.0, first), (50.0, last)):
+        b = a.copy()
+        b.loc[b.index[2], "sleep_duration"] = spike
+        hb = hist_for(b, onb, c, bank, pop)
+        assert not day_rows(ha, edge).equals(day_rows(hb, edge))
+        assert day_rows(ha, first - 1).equals(day_rows(hb, first - 1))
+        assert day_rows(ha, last + 1).equals(day_rows(hb, last + 1))
+    n_days = lambda i: sum(day_rows(ha, i)["n_days"])       # noqa: E731
+    assert [n_days(i) for i in (0, 3, 4, 5, 14, 30)] == [0, 0, 1, 2, 10, 10]
+
+
+def test_window_has_no_look_ahead(cfg, bank, pop):
+    a = features(40)
+    b = a.copy()
+    b.loc[b.index[25]:, "sleep_duration"] = 3.0
+    onb, c = onboarding(SLEEP_ANSWER), with_window(cfg, 10)
+    ha, hb = (hist_for(x, onb, c, bank, pop) for x in (a, b))
+    cutoff = pd.Timestamp(START + timedelta(days=25))
+    pd.testing.assert_frame_equal(ha[ha["date"] <= cutoff].reset_index(drop=True),
+                                  hb[hb["date"] <= cutoff].reset_index(drop=True))
+
+
+def test_window_raises_lambda_again(cfg, bank, pop):
+    h = combine(hist_for(features(60, sleep=5.0), onboarding(SLEEP_ANSWER), with_window(cfg, 7), bank, pop),
+                "blended", cfg.baseline)
+    wk = h[(h["feature"] == "sleep_duration") & (h["day_type"] == "weekday")]
+    assert wk["n_eff"].max() <= 5                          # at most 5 weekdays in any 7-day window

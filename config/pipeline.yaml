@@ -100,6 +100,10 @@ baseline:
   # change is then scored against the baseline from before it, instead of being learned as
   # normal while it develops. 0 = the brief's behaviour (day d counts from day d + 1).
   delay_days: 0
+  # Rolling window: the sensor part only uses the last window_days days (before the delay), so a
+  # lasting change of habits is forgotten after that long. Fewer days in the window also raise
+  # lambda again. 0 = every day since onboarding (brief behaviour).
+  window_days: 0
 
 # ------------------------------------------------------------------------------ deviation
 deviation:
@@ -136,6 +140,10 @@ alerts:
   # count towards an alert or fire one, on top of their low baseline weight (brief). Trade-off: a
   # real episode during a tagged week is hidden too. Off = brief behaviour (baseline weight only).
   suppress_tagged_days: true
+  # One message per window of days: an alert of one pattern keeps the other pattern silent for
+  # the n days the message describes, and on a day where both could fire only the stronger one
+  # does. Off = each pattern alerts on its own (brief behaviour).
+  one_message_per_window: true
 
 # ------------------------------------------------------------------------------ simulation
 simulation:
@@ -182,7 +190,7 @@ simulation:
   confounder_types: [travel, exam]
   start_days: [3, 14, 60]          # days after onboarding (brief)
   confounder_start_days: [14, 60]
-  repeats: 5                       # seeded repeats per cell (random duration, start jitter)
+  repeats: 30                      # seeded repeats per cell (random duration, start jitter)
   start_jitter_days: 2
   # Events move forward (at most max_shift_days) until >= min_valid_share of their days have sleep
   # and activity data; otherwise day-60 events land in a watch sync gap and measure the gap.
@@ -192,3 +200,11 @@ simulation:
   post_days: 21                    # each trial's replay stops this long after the event
   calibration_grid: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0]
   target_false_alerts_per_30d: 1.0
+  # Calibration stability check: the rule is also applied to the days before / from this day after
+  # onboarding separately (every injected episode lies before it).
+  calibration_split_day: 120
+  # Dose-response (blended only): injected changes x scale. add -> scale * add,
+  # mul f -> 1 + scale * (f - 1), floored at 0. 1.0 = the magnitudes above.
+  magnitude_scales: [0.5, 0.75, 1.0, 1.5, 2.0]
+  ci_level: 0.95                   # Wilson interval reported with every detection rate
+  workers: 0                       # parallel processes for evaluate (0 = one per core, 1 = serial)

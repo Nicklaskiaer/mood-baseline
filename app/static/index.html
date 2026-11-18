@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>Mood Baseline</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap" id="phoneWrap">
+    <div class="phone" id="phone">
+      <div class="island"></div>
+      <div class="statusbar"><span id="sbTime">9:41</span><span class="sb-right">
+        <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.7" y="5" width="3" height="6" rx="1"/><rect x="9.4" y="2.5" width="3" height="8.5" rx="1"/><rect x="14" y="0" width="3" height="11" rx="1"/></svg>
+        <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".5" y=".5" width="21" height="11" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor"/><rect x="23" y="4" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".5"/></svg>
+      </span></div>
+      <div class="screen" id="screen"></div>
+      <div class="lock" id="lock" hidden></div>
+      <div class="home-ind"></div>
+    </div>
+  </div>
+
+  <aside class="panel" id="panel">
+    <h1>Emulator <small>demo controls</small></h1>
+    <p class="muted">This is the phone. Time is simulated: the dataset is one person's real Apple Health history, replayed day by day starting the day after onboarding.</p>
+
+    <section class="clock" id="clock"></section>
+
+    <section id="onbBox">
+      <h2>Onboarding</h2>
+      <label class="muted" for="persona">Fill in the questionnaire with an example person</label>
+      <div class="row"><select id="persona"></select><button id="applyPersona" class="btn sm">Fill in</button></div>
+    </section>
+
+    <section id="timeBox" hidden>
+      <h2>Time</h2>
+      <div class="row wrap">
+        <button class="btn" data-adv="days:1">Next day</button>
+        <button class="btn" data-adv="days:3">+3 days</button>
+        <button class="btn" data-adv="days:7">+7 days</button>
+      </div>
+      <button class="btn accent block" id="skipAlert" data-adv="next_alert:0">Skip to next notification</button>
+      <p class="muted" id="skipHint"></p>
+    </section>
+
+    <section>
+      <h2>Event log</h2>
+      <ol class="log" id="log"></ol>
+    </section>
+
+    <section id="resetBox" hidden>
+      <button class="btn ghost block" id="reset">Reset app and redo onboarding</button>
+    </section>
+  </aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

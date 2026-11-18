@@ -5,7 +5,9 @@ from datetime import timedelta
 import numpy as np
 import pytest
 
-from pipeline.alerts import alert_days, ewma
+import pandas as pd
+
+from pipeline.alerts import alert_days, alert_days_joint, candidate_days, ewma, run_alerts
 from pipeline.baseline import load_population_priors
 from pipeline.contracts import Score
 from pipeline.notify import Episode
@@ -109,3 +111,95 @@ def test_tagged_days_cannot_fire_or_count(cfg):
     assert all(not blocked[t] for t in fired)
     assert fired[0] == 11                               # needs 2 untagged days above threshold (10, 11)
     assert cfg.alerts.suppress_tagged_days              # on by default (group decision)
+
+
+# ---------------------------------------------------------------- one message per window
+
+def smooth_of(raw, sp):
+    return ewma(raw, sp.alpha, sp.n)
+
+
+def joint(cfg, mania, depression, blocked=None, speed="fast"):
+    sp = getattr(cfg.alerts, speed)
+    raw = {"mania": np.asarray(mania, float), "depression": np.asarray(depression, float)}
+    sm = {s: smooth_of(v, sp) for s, v in raw.items()}
+    out = alert_days_joint(raw, sm, cfg.alerts.threshold, sp, blocked)
+    return {s: list(np.flatnonzero(v)) for s, v in out.items()}, sp
+
+
+def ones(n, lo, hi, v=1.0):
+    x = np.zeros(n)
+    x[lo:hi] = v
+    return x
+
+
+def test_candidate_days_are_alert_days_before_cooldown(cfg):
+    sp = cfg.alerts.fast
+    raw = np.ones(30)
+    cand = candidate_days(raw, smooth_of(raw, sp), cfg.alerts.threshold, sp)
+    assert cand.nonzero()[0][0] == 1 and cand[1:].all()            # k = 2 of the last 3 days
+    assert len(alert_days(raw, smooth_of(raw, sp), cfg.alerts.threshold, sp).nonzero()[0]) < cand.sum()
+
+
+def test_joint_with_one_active_state_equals_per_state(cfg):
+    sp = cfg.alerts.fast
+    mania = np.ones(40)
+    mania[20] = np.nan
+    fired, _ = joint(cfg, mania, np.zeros(40))
+    assert fired["mania"] == list(alert_days(mania, smooth_of(mania, sp), cfg.alerts.threshold, sp).nonzero()[0])
+    assert fired["depression"] == []
+    assert np.diff(fired["mania"]).min() >= sp.cooldown_days       # own cooldown still holds
+
+
+def test_joint_alert_blocks_the_other_state_for_n_days(cfg):
+    n = 40
+    mania, dep = ones(n, 5, 40), ones(n, 6, 40)
+    fired, sp = joint(cfg, mania, dep)
+    alone = alert_days(dep, smooth_of(dep, sp), cfg.alerts.threshold, sp).nonzero()[0]
+    assert fired["mania"][0] == 6 and alone[0] == 7              # depression would fire a day later
+    # The mania alert on day 6 covers days 6..8 (n = 3): depression waits until day 9.
+    assert fired["depression"][0] == 6 + sp.n
+    assert fired["mania"] == [6, 13, 20, 27, 34] and fired["depression"] == [9, 16, 23, 30, 37]
+    assert min(np.diff(sorted(fired["mania"] + fired["depression"]))) >= sp.n   # never two messages within n days
+
+
+def test_joint_tie_day_fires_the_higher_smoothed_score_only(cfg):
+    n = 30
+    fired, sp = joint(cfg, ones(n, 5, 30, 1.0), ones(n, 5, 30, 0.5))
+    assert fired["mania"][0] == 6 and fired["depression"][0] > 6
+    fired, _ = joint(cfg, ones(n, 5, 30, 0.5), ones(n, 5, 30, 1.0))
+    assert fired["depression"][0] == 6 and fired["mania"][0] > 6
+    assert fired["depression"][0] != fired["mania"][0]
+
+
+def test_joint_blocked_days_neither_count_nor_fire(cfg):
+    n = 30
+    blocked = np.zeros(n, dtype=bool)
+    blocked[5:10] = True
+    fired, sp = joint(cfg, ones(n, 5, 12), ones(n, 5, 30), blocked)
+    # Mania only has 2 untagged days (10, 11) above threshold: it fires on 11, not before.
+    assert fired["mania"] == [11]
+    # Depression is also ready on day 11, but mania took it: it waits n days.
+    assert all(not blocked[t] for s in fired for t in fired[s])
+    assert fired["depression"][0] == 11 + sp.n
+    # A blocked state does not silence the other: all of mania's days are tagged.
+    fired, _ = joint(cfg, ones(n, 5, 10), ones(n, 5, 30), blocked)
+    assert fired["mania"] == [] and fired["depression"][0] == 11
+
+
+def test_run_alerts_switch(cfg):
+    onb = sleep_sensitive_onb()
+    n = 30
+    scores = pd.DataFrame({"D_mania": ones(n, 5, 30), "D_depression": ones(n, 6, 30)},
+                          index=pd.date_range(START, periods=n, freq="D"))
+    sp = cfg.alerts.fast
+    off = run_alerts(scores, onb, cfg)
+    for s in ("mania", "depression"):
+        sm = smooth_of(scores[f"D_{s}"].to_numpy(), sp)
+        assert off[f"alert_{s}"].to_numpy().tolist() == alert_days(scores[f"D_{s}"].to_numpy(), sm, cfg.alerts.threshold, sp).tolist()
+    assert off["alert_mania"].iloc[6] and off["alert_depression"].iloc[7]
+    on_cfg = cfg.model_copy(update={"alerts": cfg.alerts.model_copy(update={"one_message_per_window": True})})
+    on = run_alerts(scores, onb, on_cfg)
+    assert on["alert_mania"].iloc[6] and not on["alert_depression"].iloc[7] and on["alert_depression"].iloc[9]
+    assert not cfg.alerts.one_message_per_window                  # off by default
+    assert on["D_mania_smooth"].equals(off["D_mania_smooth"])

@@ -190,12 +190,15 @@ def sensor_part(x: np.ndarray, w: np.ndarray, cfg: BaselineConfig) -> SensorPart
 def baseline_history(df: pd.DataFrame, onb: OnboardingProfile, bank: QuestionBank, cfg: PipelineConfig,
                      pop: PopulationPriors, episode_dates: AbstractSet[date] = frozenset()) -> pd.DataFrame:
     """One row per (date, feature, day type): SR part and sensor part from days before that date,
-    excluding the last `delay_days` days (delayed baseline; 0 = every earlier day)."""
+    excluding the last `delay_days` days (delayed baseline; 0 = every earlier day) and, with a
+    rolling window, days more than `window_days` before that (0 = keep every day)."""
     sr = self_report_parts(onb, bank, cfg, pop)
     weights = day_weights(df, onb, cfg.baseline, episode_dates)
-    seen: dict[tuple[str, str], tuple[list[float], list[float]]] = {
-        key: ([], []) for key in sr
+    seen: dict[tuple[str, str], tuple[list[float], list[float], list[pd.Timestamp]]] = {
+        key: ([], [], []) for key in sr
     }
+    first = dict.fromkeys(sr, 0)   # rolling window: seen[key][..][first[key]:] are still in it
+    window = pd.Timedelta(days=cfg.baseline.window_days)
     enabled = {f: feature_enabled(f, onb) for f in FEATURES}
     sensor_cache: dict[tuple[str, str], SensorPart] = {}
     rows = []
@@ -213,12 +216,19 @@ def baseline_history(df: pd.DataFrame, onb: OnboardingProfile, bank: QuestionBan
                 if v > 0 and pd.notna(x):
                     seen[(f, dt_e)][0].append(float(x))
                     seen[(f, dt_e)][1].append(float(v))
+                    seen[(f, dt_e)][2].append(e)
                     sensor_cache.pop((f, dt_e), None)
             added += 1
         for (f, dt), part in sr.items():
+            xs, ws, es = seen[(f, dt)]
+            if cfg.baseline.window_days:
+                # Day e stays while d - delay_days - window_days <= e.
+                while first[(f, dt)] < len(es) and es[first[(f, dt)]] < d - delay - window:
+                    first[(f, dt)] += 1
+                    sensor_cache.pop((f, dt), None)
             if (f, dt) not in sensor_cache:
-                xs, ws = seen[(f, dt)]
-                sensor_cache[(f, dt)] = sensor_part(np.array(xs), np.array(ws), cfg.baseline)
+                lo = first[(f, dt)]
+                sensor_cache[(f, dt)] = sensor_part(np.array(xs[lo:]), np.array(ws[lo:]), cfg.baseline)
             sp = sensor_cache[(f, dt)]
             rows.append((d, f, dt, enabled[f], part.sr, part.sr_sigma, part.k, part.source_mean,
                          part.source_sigma, sp.x_bar, sp.s, sp.n_eff, sp.n_days))
