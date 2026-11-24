@@ -9,6 +9,7 @@ import pytest
 from pipeline.contracts import FEATURES, AlertRecord, Contribution
 from pipeline.notify import (
     build_alerts,
+    care_text,
     compose,
     confirmed_episodes,
     fmt_amount,
@@ -55,6 +56,15 @@ def test_every_feature_and_direction_respects_wording_rules(tone, show, follow):
         usual = fmt_value(MSGS.features[f].kind, c.mu)
         if not show:
             assert usual not in msg or usual in ("0", "1")   # tiny counts can appear as day counts
+
+
+def test_care_text_depends_on_pattern_and_quotes_helpers():
+    profile = onb()
+    low, high = care_text("depression_like", profile, MSGS), care_text("mania_like", profile, MSGS)
+    assert low["line"] == MSGS.care.depression_like and high["line"] == MSGS.care.mania_like
+    assert "“Talking to my sister.”" in low["advice"]
+    none = care_text("depression_like", profile.model_copy(update={"texts": {}}), MSGS)
+    assert none["advice"] == MSGS.care.no_helpers
 
 
 def test_at_most_three_features_named():

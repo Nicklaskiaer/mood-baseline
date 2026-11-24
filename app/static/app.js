@@ -11,8 +11,8 @@ const dLong = (iso) => `${WEEK[dt(iso).getDay()]} ${dShort(iso)} ${dt(iso).getFu
 
 let S = { phase: "loading" };           // server state
 let Q = null, PERSONAS = {};            // question bank, persona fixtures
-const ui = { tab: "today", openAlert: null, trend: "sleep_duration", step: 0, answers: {}, err: "", stage: "welcome",
-             busy: false, toast: "", confirmReset: false, showData: {} };
+const ui = { drafts: {}, tab: "home", dataTab: "overview", notesView: "calendar", noteDay: null, calMonth: null, openAlert: null,
+             trend: "sleep_duration", step: 0, answers: {}, err: "", stage: "welcome", busy: false, toast: "", confirmReset: false };
 const events = [];
 
 // ---------------------------------------------------------------- api
@@ -89,12 +89,20 @@ function scoreChart(sc) {
 
 // ---------------------------------------------------------------- icons
 const IC = {
+  home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
+  note: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+  mascot: '<img class="mascot" src="assets/ally-mascot.png" alt="">',
   sun: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>',
   chart: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 8-9"/><path d="M3 21h18"/></svg>',
   bell: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 004 0"/></svg>',
   user: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
-  wave: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2.5-6 4.5-6 7 0s4.5 6 7 0 3-4 6-1"/></svg>',
   check: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
+  // navbar icons from the Figma frame (assets/nav-*.svg); Notes is the frame's rounded square, Alerts matches its stroke
+  navHome: '<img src="assets/nav-home.svg" width="14.8791" height="16.119" alt="">',
+  navData: '<img src="assets/nav-data.svg" width="17.3589" height="15.7057" alt="">',
+  navProfile: '<img src="assets/nav-profile.svg" width="14.4661" height="16.1194" alt="">',
+  navNotes: '<i class="sq"></i>',
+  navBell: '<svg width="16" height="17" viewBox="0 0 24 24" fill="none" stroke="#535353" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 004 0"/></svg>',
   diff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>',
 };
 
@@ -106,6 +114,8 @@ function render() {
   $("#timeBox").hidden = S.phase !== "live";
   $("#resetBox").hidden = S.phase !== "live";
   renderClock();
+  const onb = S.phase !== "live";
+  $("#phone").classList.toggle("onb", onb);
   if (S.phase === "loading") { scr.innerHTML = `<div class="center"><div class="spinner"></div>Starting…</div>`; return; }
   if (S.phase === "onboarding") return renderOnboarding(scr);
   renderLive(scr);
@@ -126,11 +136,12 @@ function renderClock() {
 function qList() { return Q.questions; }
 function renderOnboarding(scr) {
   if (ui.stage === "welcome") {
-    scr.innerHTML = `<div class="scroll"><div class="hero"><div class="logo">${IC.wave}</div><h1>Mood Baseline</h1>
-      <p>Learns what is normal for you, and tells you when your routine starts to change.</p></div>
-      <ul class="bul"><li>It starts from what <b>you</b> tell us and gradually learns from your watch and phone.</li>
+    scr.innerHTML = `<div class="scroll"><div class="hero"><div class="brand"><b>Ally</b>${IC.mascot}</div>
+      <p class="tag">Welcome to Ally</p></div>
+      <ul class="bul"><li>It starts from what <b>you</b> tell us and gradually learns from your watch and phone data.</li>
       <li>Answers are scored on this device. Nothing is sent anywhere.</li>
-      <li><b>Not a diagnosis.</b> It only describes changes from your own usual.</li></ul></div>
+      <li>This information is only based on your provided data.</li>
+      <li>The information you receive is not based on any live healthcare professional interpretations.</li></ul></div>
       <div class="nav"><button class="btn accent" id="go">Get started</button></div>`;
     $("#go").onclick = () => { ui.stage = "q"; ui.step = 0; render(); };
     return;
@@ -185,7 +196,7 @@ async function finishOnboarding() {
   ui.stage = "building"; render();
   try {
     S = await api("onboard", { answers });
-    ui.stage = "summary"; ui.tab = "today"; ui.err = "";
+    ui.stage = "summary"; ui.tab = "home"; ui.err = "";
     log("Onboarding finished. Baseline built from the answers alone (day 0)");
   } catch (e) { ui.stage = "q"; ui.step = qs.length - 1; ui.err = e.message; }
   render();
@@ -195,25 +206,26 @@ function renderSummary(scr) {
   const p = S.profile;
   const f = (k) => p.features.find((x) => x.feature === k);
   const watch = (st, title) => (p.watch[st].length ? `<div class="card"><h3>${title}</h3>${p.watch[st].map((w) => `<div class="kv"><b>${esc(w.label)}</b><span>${DIR[w.direction]} than usual</span></div>`).join("")}</div>` : "");
-  scr.innerHTML = `<div class="scroll"><div class="title">Here is what we understood</div><p class="sub">This is your starting point. It improves as your watch data comes in.</p>
+  scr.innerHTML = `<div class="scroll"><div class="title">Here is what we understood</div><p class="sub">This is your starting point. It improves as your watch and phone data comes in.</p>
     <div class="card"><h3>Your usual</h3>${["sleep_duration", "sleep_onset", "wake_time", "steps"].map((k) => f(k) ? `<div class="kv"><span>${esc(f(k).label)}</span><b>${esc(fmt(f(k).kind, f(k).mu))}</b></div>` : "").join("")}</div>
     ${watch("mania", "When you feel high, we watch for")}${watch("depression", "When you feel low, we watch for")}
     <div class="card"><h3>How we tell you</h3><div class="kv"><span>Tone</span><b>${esc(p.settings.tone || "default")}</b></div>
-      <div class="kv"><span>Show numbers</span><b>${p.settings.show_data ? "Yes" : "No"}</b></div><div class="kv"><span>Ask if it matches</span><b>${p.settings.follow_up ? "Yes" : "No"}</b></div></div></div>
+      <div class="kv"><span>Show numbers</span><b>${p.settings.show_data ? "Yes" : "No"}</b></div></div></div>
     <div class="nav"><button class="btn accent" id="start">Start using the app</button></div>`;
   $("#start").onclick = () => { ui.stage = "done"; render(); };
 }
 
 // ---------------------------------------------------------------- live app
 function renderLive(scr) {
+  S.notes = S.notes || {};               // a server from before notes existed sends none
   if (ui.stage === "summary") return renderSummary(scr);
   const unread = S.alerts.filter((a) => a.unread).length;
   let body = "";
   if (ui.openAlert) body = alertDetail(S.alerts.find((a) => a.id === ui.openAlert));
-  else body = { today: todayView, trends: trendsView, alerts: alertsView, profile: profileView }[ui.tab]();
-  const tab = (k, label, icon, badge) => `<button class="tab ${ui.tab === k ? "on" : ""}" data-t="${k}">${icon}${label}${badge ? `<span class="badge">${badge}</span>` : ""}</button>`;
-  scr.innerHTML = `<div class="scroll" id="sc">${body}</div><div class="tabs">${tab("today", "Today", IC.sun)}${tab("trends", "Trends", IC.chart)}${tab("alerts", "Alerts", IC.bell, unread)}${tab("profile", "Profile", IC.user)}</div>${ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : ""}`;
-  scr.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { ui.tab = b.dataset.t; ui.openAlert = null; render(); }));
+  else body = { home: homeView, data: dataView, notes: notesView, alerts: alertsView, profile: profileView }[ui.tab]();
+  const tab = (k, label, icon, badge) => `<button class="tab ${ui.tab === k ? "on" : ""}" data-t="${k}"><span class="ico">${icon}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ""}</button>`;
+  scr.innerHTML = `<div class="scroll live" id="sc">${body}</div><nav class="tabs">${tab("home", "Home", IC.navHome)}${tab("data", "My data", IC.navData)}${tab("notes", "Notes", IC.navNotes)}${tab("alerts", "Alerts", IC.navBell, unread)}${tab("profile", "Profile", IC.navProfile)}</nav>${ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : ""}`;
+  scr.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { ui.tab = b.dataset.t; ui.openAlert = null; ui.noteDay = null; render(); }));
   bindLive(scr);
 }
 function bindLive(scr) {
@@ -225,7 +237,26 @@ function bindLive(scr) {
     log(`Replied "${v === "yes" ? "yes, this matches" : "not really"}" to the notification. Sensitivities ${v === "yes" ? "updated from the confirmed episode" : "left unchanged"}`);
     render();
   }));
-  scr.querySelectorAll("[data-showdata]").forEach((b) => (b.onclick = () => { ui.showData[b.dataset.showdata] = true; render(); }));
+  scr.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { ui.tab = b.dataset.go; ui.openAlert = null; ui.noteDay = null; render(); }));
+  scr.querySelectorAll("[data-seg]").forEach((b) => (b.onclick = () => { const [k, v] = b.dataset.seg.split("|"); ui[k] = v; render(); }));
+  scr.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => { ui.tab = "notes"; ui.openAlert = null; ui.noteDay = b.dataset.day; render(); }));
+  scr.querySelectorAll("[data-month]").forEach((b) => (b.onclick = () => { ui.calMonth = b.dataset.month; render(); }));
+  const noteBack = scr.querySelector("#noteBack"); if (noteBack) noteBack.onclick = () => { ui.noteDay = null; render(); };
+  const save = scr.querySelector("#noteSave"), del = scr.querySelector("#noteDel");
+  const putNote = async (text) => {
+    try { S = await api("note", { date: ui.noteDay, text }); } catch (e) {
+      ui.toast = `Note not saved: ${e.message}`; render();
+      return setTimeout(() => { ui.toast = ""; render(); }, 2500);
+    }
+    delete ui.drafts[ui.noteDay];
+    log(text ? `Note saved for ${dShort(ui.noteDay)}` : `Note deleted for ${dShort(ui.noteDay)}`);
+    ui.noteDay = null; ui.toast = text ? "Note saved" : "Note deleted"; render();
+    setTimeout(() => { ui.toast = ""; if (S.phase === "live") render(); }, 1500);
+  };
+  const txt = scr.querySelector("#noteTxt");
+  if (txt) txt.oninput = () => { ui.drafts[ui.noteDay] = txt.value; };
+  if (save) save.onclick = () => putNote(txt.value);
+  if (del) del.onclick = () => putNote("");
   const back = scr.querySelector("#backBtn"); if (back) back.onclick = () => { ui.openAlert = null; render(); };
   const rs = scr.querySelector("#redo"); if (rs) rs.onclick = async () => {
     if (!ui.confirmReset) { ui.confirmReset = true; return render(); }
@@ -239,20 +270,45 @@ async function openAlert(id) {
   render();
 }
 
-function todayView() {
+const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const seg = (key, opts) => `<div class="seg">${opts.map(([v, label]) => `<button class="${ui[key] === v ? "on" : ""}" data-seg="${key}|${v}">${label}</button>`).join("")}</div>`;
+const alertOn = (iso) => S.alerts.find((a) => a.date === iso);
+
+// Home: kept simple on purpose. No numbers, so people who don't want to see their data every day don't have to.
+function homeView() {
+  if (S.day < 0) {
+    return `<div class="title">You're all set</div><p class="sub">${esc(dLong(S.first_date))}</p>
+      <div class="card status"><div class="dot">${IC.check}</div><div><b>We're getting to know you</b><span>Your first watch data arrives tonight.</span></div></div>
+      <p class="note">Nothing to do now. Use your phone and watch as usual; we only get in touch if something changes. In the emulator, move time forward with “Next day”.</p>`;
+  }
+  const diff = S.cards.some((c) => c.out), fresh = S.alerts.find((a) => a.unread), note = S.notes[S.date];
+  return `<div class="title">Good evening</div><p class="sub">${esc(FULLWEEK[dt(S.date).getDay()])} ${esc(dShort(S.date))}</p>
+    <div class="card status ${diff ? "diff" : ""}"><div class="dot">${diff ? IC.diff : IC.check}</div>
+      <div><b>${diff ? "Today looks a little different" : "Today looks like your usual"}</b><span>${diff ? "That's okay. One day on its own says little." : "Nothing to do. We'll tell you if something changes."}</span></div></div>
+    ${fresh ? `<div class="item" data-open="${esc(fresh.id)}"><div class="ic">${IC.bell}</div><div><b>We sent you a message</b><span>${esc(dLong(fresh.date))} · tap to read</span></div><i class="unread"></i></div>` : ""}
+    <div class="card"><h3>How was today?</h3><p class="clip">${note ? esc(note) : "Writing a few words about your day can help you look back later."}</p>
+      <button class="btn block" data-day="${esc(S.date)}">${note ? "Edit today's note" : "Write a note about today"}</button></div>
+    <button class="btn ghost block" data-go="data">See my data</button>`;
+}
+
+// My Data: Overview (the former Today screen) and Trends.
+function dataView() {
+  const head = `<div class="title">My Data</div>${seg("dataTab", [["overview", "Overview"], ["trends", "Trends"]])}`;
+  return head + (ui.dataTab === "trends" ? trendsBody() : overviewBody());
+}
+function overviewBody() {
   if (S.day < 0) {
     const p = S.profile;
-    return `<div class="title">You're all set</div><p class="sub">${esc(dLong(S.first_date))}</p>
+    return `<p class="sub">${esc(dLong(S.first_date))}</p>
       <div class="card status"><div class="dot">${IC.check}</div><div><b>Baseline from your answers</b><span>Your first watch data arrives tonight.</span></div></div>
-      <div class="card"><h3>Your starting baseline (100% your answers)</h3>${p.features.slice(0, 4).map((f) => `<div class="kv"><span>${esc(f.label)}</span><b>${esc(fmt(f.kind, f.mu))}</b></div>`).join("")}</div>
-      <p class="note">Nothing to do now. Use the app as usual; we only get in touch if something changes. In the emulator, move time forward with “Next day”.</p>`;
+      <div class="card"><h3>Your starting baseline (100% your answers)</h3>${p.features.slice(0, 4).map((f) => `<div class="kv"><span>${esc(f.label)}</span><b>${esc(fmt(f.kind, f.mu))}</b></div>`).join("")}</div>`;
   }
   const out = S.cards.filter((c) => c.out), cards = S.cards.map((c) => {
     const note = c.x == null ? "Watch not worn" : c.out ? "Outside your usual" : "Within your usual";
-    return `<div class="metric ${c.out ? "out" : ""}"><div class="l">${esc(c.label)}</div><div class="v">${esc(fmt(c.kind, c.x))}</div><div class="u">${esc(note)}${c.mu != null ? ` · usual ${esc(fmt(c.kind, c.mu))}` : ""}</div></div>`;
+    return `<div class="metric ${c.out ? "out" : ""}"><div class="l">${esc(c.label)}</div><div class="v">${esc(fmt(c.kind, c.x))}</div><div class="u st">${esc(note)}</div>${c.mu != null ? `<div class="u">Usual ${esc(fmt(c.kind, c.mu))}</div>` : ""}</div>`;
   }).join("");
   const lam = S.profile.lam, nd = Math.round(S.profile.n_eff);
-  return `<div class="title">${esc(FULLWEEK[dt(S.date).getDay()])}</div><p class="sub">${esc(dShort(S.date))} · synced from your watch at 20:00</p>
+  return `<p class="sub">${esc(FULLWEEK[dt(S.date).getDay()])} ${esc(dShort(S.date))} · synced from your watch at 20:00</p>
     <div class="card status ${out.length ? "diff" : ""}"><div class="dot">${out.length ? IC.diff : IC.check}</div>
       <div><b>${out.length ? "A little different today" : "Within your usual range"}</b><span>${out.length ? esc(out.map((c) => c.label).join(", ")) + " outside your usual" : "Nothing to do. We'll tell you if something changes."}</span></div></div>
     <div class="grid">${cards}</div>
@@ -260,14 +316,56 @@ function todayView() {
       <div class="legend"><span>${Math.round(lam * 100)}% your answers</span><span>${100 - Math.round(lam * 100)}% your data (${nd} days)</span></div></div>
     <p class="note">Not a diagnosis. This only compares you with your own usual.</p>`;
 }
-function trendsView() {
-  if (S.day < 0) return `<div class="title">Trends</div><div class="empty">Trends appear after your first day of data.</div>`;
+function trendsBody() {
+  if (S.day < 0) return `<div class="empty">Trends appear after your first day of data.</div>`;
   const s = S.trends.find((t) => t.feature === ui.trend) || S.trends[0];
-  return `<div class="title">Trends</div><p class="sub">Last ${s.points.length} days</p>
+  return `<p class="sub">Last ${s.points.length} days</p>
     <div class="chips">${S.trends.map((t) => `<button class="chip ${t.feature === s.feature ? "on" : ""}" data-trend="${t.feature}">${esc(t.label)}</button>`).join("")}</div>
     <div class="card"><h3>${esc(s.label)}</h3>${lineChart(s, { height: 170 })}</div>
     <div class="card"><h3>Overall change from your usual</h3>${scoreChart(S.score)}</div>
     <p class="note">Weekdays and weekends have separate usual ranges.</p>`;
+}
+
+// Notes: one note per day, as a calendar or a list.
+function notesView() {
+  if (ui.noteDay) return noteEditor(ui.noteDay);
+  if (S.day < 0) return `<div class="title">My Notes</div><div class="empty">Notes open after your first day.<br>You can then write about any day that has passed.</div>`;
+  return `<div class="title">My Notes</div>${seg("notesView", [["calendar", "Show as calendar"], ["list", "Show as list"]])}
+    ${ui.notesView === "list" ? notesList() : calendar()}`;
+}
+function calendar() {
+  const first = S.first_date.slice(0, 7), last = S.date.slice(0, 7);
+  const ym = ui.calMonth && ui.calMonth >= first && ui.calMonth <= last ? ui.calMonth : last;
+  const [y, m] = ym.split("-").map(Number);
+  const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  const prev = shift(-1), next = shift(1);
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate();
+  let cells = "";
+  for (let i = 0; i < lead; i++) cells += `<span></span>`;
+  for (let d = 1; d <= days; d++) {
+    const iso = isoDay(new Date(y, m - 1, d)), on = iso >= S.first_date && iso <= S.date;
+    const marks = `${S.notes[iso] ? '<i class="mk note"></i>' : ""}${alertOn(iso) ? '<i class="mk alert"></i>' : ""}`;
+    cells += on ? `<button class="${iso === S.date ? "today" : ""}" data-day="${iso}">${d}<span class="mks">${marks}</span></button>` : `<span class="off">${d}</span>`;
+  }
+  return `<div class="card cal"><div class="calhead"><button ${prev < first ? "disabled" : ""} data-month="${prev}">‹</button><b>${MONTH[m - 1]} ${y}</b><button ${next > last ? "disabled" : ""} data-month="${next}">›</button></div>
+    <div class="grid7 wd">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<span>${w}</span>`).join("")}</div><div class="grid7">${cells}</div>
+    <div class="key"><span><i class="mk note"></i>note</span><span><i class="mk alert"></i>message from Ally</span></div></div>
+    <p class="note">Tap a day to write or read its note.</p>`;
+}
+function notesList() {
+  const days = Object.keys(S.notes);
+  if (!days.length) return `<div class="empty">No notes yet.<br>Tap a day in the calendar to write one.</div>`;
+  return `<div class="list">${days.map((d) => `<div class="item" data-day="${d}"><div class="ic soft">${alertOn(d) ? IC.bell : IC.note}</div>
+    <div style="min-width:0"><b>${esc(dLong(d))}</b><span class="clip">${esc(S.notes[d])}</span></div></div>`).join("")}</div>`;
+}
+function noteEditor(iso) {
+  const a = alertOn(iso), text = S.notes[iso] || "", draft = ui.drafts[iso] ?? text;
+  return `<button class="back" id="noteBack">‹ My Notes</button><div class="title" style="font-size:24px">${esc(FULLWEEK[dt(iso).getDay()])} ${esc(dShort(iso))}</div>
+    <p class="sub">${iso === S.date ? "Today" : esc(String(dt(iso).getFullYear()))}</p>
+    ${a ? `<div class="item" data-open="${esc(a.id)}"><div class="ic">${IC.bell}</div><div><b>Ally sent you a message this day</b><span>${esc(a.headline.replace(/:$/, ""))}</span></div></div>` : ""}
+    <textarea class="inp" id="noteTxt" placeholder="How was this day? What happened, how did you feel?">${esc(draft)}</textarea>
+    <div class="fb"><button class="btn accent" id="noteSave">Save note</button>${text ? `<button class="btn" id="noteDel">Delete</button>` : ""}</div>
+    <p class="note">Notes stay on this device.</p>`;
 }
 function alertsView() {
   if (!S.alerts.length) return `<div class="title">Alerts</div><div class="empty">No notifications yet.<br>You'll only hear from us if your routine changes.</div>`;
@@ -275,17 +373,15 @@ function alertsView() {
     <div class="ic">${IC.bell}</div><div><b>${esc(a.headline.replace(/:$/, ""))}</b><span>${esc(dLong(a.date))} · ${a.feedback ? (a.feedback === "yes" ? "You said it matches" : "You said it doesn't match") : "No reply yet"}</span></div>${a.unread ? '<i class="unread"></i>' : ""}</div>`).join("")}</div>`;
 }
 function alertDetail(a) {
-  const bullets = a.lines.slice(1).filter((l) => l.startsWith("- ")), rest = a.lines.slice(1).filter((l) => !l.startsWith("- "));
-  const hasQ = a.follow_up, showD = a.show_data || ui.showData[a.id];
-  const question = rest.find((l) => l.includes("?"));
-  const text = rest.filter((l) => l !== question);
-  const fb = !hasQ ? "" : a.feedback ? `<div class="thanks">${a.feedback === "yes" ? "Thanks. We'll give these signals more weight for you from now on." : "Thanks. We won't change what we watch for."}</div>`
-    : `<div class="card"><b>${esc(question || "Does this match how you've been feeling?")}</b><div class="fb"><button class="btn accent" data-fb="${esc(a.id)}|yes">Yes</button><button class="btn" data-fb="${esc(a.id)}|no">Not really</button></div></div>`;
-  return `<button class="back" id="backBtn">‹ Alerts</button><div class="title" style="font-size:24px">${esc(a.headline.replace(/:$/, ""))}</div><p class="sub">${esc(dLong(a.date))} · ${a.time}</p>
-    <div class="card msg">${bullets.map((b) => `<p>• ${esc(b.slice(2))}</p>`).join("")}${text.map((t) => `<p style="color:var(--muted)">${esc(t)}</p>`).join("")}</div>
-    ${showD ? a.features.map((f) => `<div class="card"><h3>${esc(f.label)}</h3>${lineChart(f.series, { height: 150 })}</div>`).join("")
-      : `<button class="btn block" data-showdata="${esc(a.id)}">See the data behind this</button>`}
-    ${fb}<p class="note">Not a diagnosis. This describes a change from your own usual.</p>`;
+  const bullets = a.lines.slice(1).filter((l) => l.startsWith("- "));
+  const fb = a.feedback ? `<div class="thanks">${a.feedback === "yes" ? "Thanks. We'll give these signals more weight for you from now on." : "Thanks. We won't change what we watch for."}</div>`
+    : `<div class="card"><b>${esc(a.question)}</b><div class="fb"><button class="btn accent" data-fb="${esc(a.id)}|yes">Yes</button><button class="btn" data-fb="${esc(a.id)}|no">Not really</button></div></div>`;
+  return `<button class="back" id="backBtn">‹ Alerts</button><div class="title">A change from your usual</div><p class="sub">${esc(dLong(a.date))} · ${a.time}</p>
+    <div class="card msg"><p>${esc(a.headline.replace(/:$/, "."))}</p>${bullets.map((b) => `<p>• ${esc(b.slice(2))}</p>`).join("")}</div>
+    ${a.care ? `<div class="card care"><div class="who">${IC.mascot}From Ally</div><p><b>${esc(a.care.line)}</b></p><p>${esc(a.care.advice)}</p></div>` : ""}
+    ${a.show_data ? a.features.map((f) => `<div class="card"><h3>${esc(f.label)}</h3>${lineChart(f.series, { height: 150 })}</div>`).join("") : ""}
+    ${fb}<button class="btn ghost block" data-day="${esc(a.date)}">${S.notes[a.date] ? "Read your note from this day" : "Write a note about this day"}</button>
+    <p class="note">Not a diagnosis. This describes a change from your own usual.</p>`;
 }
 function profileView() {
   const p = S.profile, w = (st, title) => (p.watch[st].length ? `<div class="card"><h3>${title}</h3>${p.watch[st].map((x) => `<div class="kv"><b>${esc(x.label)}</b><span>${DIR[x.direction]} than usual</span></div>`).join("")}</div>` : "");
@@ -295,7 +391,7 @@ function profileView() {
       <div class="legend"><span>${Math.round(p.lam * 100)}% answers</span><span>${100 - Math.round(p.lam * 100)}% data</span></div></div>
     ${w("mania", "When you feel high, we watch")}${w("depression", "When you feel low, we watch")}
     <div class="card"><h3>Notifications</h3><div class="kv"><span>Tone</span><b>${esc(p.settings.tone || "default")}</b></div><div class="kv"><span>Show numbers</span><b>${p.settings.show_data ? "Yes" : "No"}</b></div>
-      <div class="kv"><span>Ask if it matches</span><b>${p.settings.follow_up ? "Yes" : "No"}</b></div></div>
+      <p class="note" style="margin:8px 0 0">We always ask whether a change matches how you feel. Your reply helps Ally learn.</p></div>
     <button class="btn block" id="redo">${ui.confirmReset ? "Tap again to delete everything and start over" : "Redo onboarding"}</button>`;
 }
 
@@ -306,8 +402,8 @@ function renderLock() {
   const a = fresh[0];
   lock.hidden = false; $("#phone").classList.add("locked");
   lock.innerHTML = `<div class="lt">${esc(FULLWEEK[dt(a.date).getDay()])}, ${esc(dShort(a.date))}</div><div class="big">${a.time}</div>
-    <div class="banner" id="banner"><div class="appic">${IC.wave.replace('width="40" height="40"', 'width="22" height="22"')}</div>
-      <div style="flex:1"><div class="t"><span>Mood Baseline</span><span>now</span></div><b>A change from your usual</b><p>${esc(a.headline.replace(/[:.]$/, "") + ".")}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}</p></div></div>
+    <div class="banner" id="banner"><div class="appic">${IC.mascot}</div>
+      <div style="flex:1"><div class="t"><span>Ally</span><span>now</span></div><b>A change from your usual</b><p>${esc(a.headline.replace(/[:.]$/, "") + ".")}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}</p></div></div>
     <div class="hint">Tap the notification to open · tap elsewhere to unlock</div>`;
   $("#banner").onclick = (e) => { e.stopPropagation(); openFromBanner(a.id); };
   lock.onclick = async () => { S = await api("mark", { alert_id: a.id, what: "seen" }); render(); };
@@ -320,14 +416,14 @@ async function advance(spec) {
   const [mode, n] = spec.split(":");
   const before = S.alerts.length, day0 = S.day;
   try { S = await api("advance", { mode, n: Number(n) }); } catch (e) { return; }
-  ui.openAlert = null; ui.stage = "done";
+  ui.openAlert = null; ui.noteDay = null; ui.stage = "done";
   const got = S.alerts.filter((a) => a.unseen);
   log(`${S.day - day0} day${S.day - day0 === 1 ? "" : "s"} passed. Watch data synced for ${dShort(S.date)}`);
   if (S.alerts.length > before) log(`Notification delivered: ${got[0]?.headline.replace(/:$/, "")}`);
   ui.toast = "Synced from watch"; render(); setTimeout(() => { ui.toast = ""; if (S.phase === "live") render(); }, 1800);
 }
 async function resetApp() {
-  S = await api("reset", {}); ui.stage = "welcome"; ui.step = 0; ui.answers = {}; ui.confirmReset = false; ui.tab = "today"; ui.openAlert = null; ui.showData = {};
+  S = await api("reset", {}); ui.stage = "welcome"; ui.step = 0; ui.answers = {}; ui.confirmReset = false; ui.tab = "home"; ui.openAlert = null; ui.noteDay = null; ui.calMonth = null; ui.drafts = {};
   events.length = 0; log("App reset"); render();
 }
 

@@ -25,6 +25,15 @@ tones:
     no_helpers: ""
     question: "Does this match how you feel?"
 
+# Shown in the app's alert detail under the message (from the interview with a professional:
+# users want to be met with care, as if the app were talking with them). The line depends on the
+# kind of change; the advice quotes the person's own answer to `helpers`.
+care:
+  depression_like: "We're a little worried about how stable things are for you right now."
+  mania_like: "Can you feel that things are moving a bit fast right now?"
+  advice: "You have mentioned that this often helps: “{helpers}” If possible, we'd recommend making room for that over the next couple of days."
+  no_helpers: "If possible, try to take things a bit slower over the next couple of days, and talk to someone you trust."
+
 # How each feature is measured and phrased. kind decides number formatting:
 #   hours (h) | clock_after_18 / clock_after_00 (minutes -> HH:MM) | count | steps | km | share
 # {amount} = size of the change, {value} = recent level, {usual} = baseline. Numbers only appear

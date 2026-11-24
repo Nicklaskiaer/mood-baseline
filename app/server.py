@@ -69,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(e.mark(data["alert_id"], data["what"]))
             if path == "/api/feedback":
                 return self._json(e.feedback(data["alert_id"], bool(data["confirmed"])))
+            if path == "/api/note":
+                return self._json(e.note(data["date"], data.get("text", "")))
             if path == "/api/reset":
                 return self._json(e.reset())
         except (ValueError, KeyError) as err:

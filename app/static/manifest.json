@@ -1,9 +1,9 @@
 {
-  "name": "Mood Baseline",
-  "short_name": "Baseline",
+  "name": "Ally",
+  "short_name": "Ally",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f7f5",
-  "theme_color": "#0f766e",
+  "background_color": "#e4edeb",
+  "theme_color": "#2f5a8c",
   "icons": []
 }

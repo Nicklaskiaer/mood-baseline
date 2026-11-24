@@ -24,8 +24,8 @@ from pipeline.baseline import baseline_history, combine, load_population_priors 
 from pipeline.config import DEFAULT_CONFIG, load_config  # noqa: E402
 from pipeline.contracts import STATES, Answer, OnboardingProfile, Persona  # noqa: E402
 from pipeline.features import load_features  # noqa: E402
-from pipeline.notify import (build_alerts, confirmed_episodes, load_messages, read_alerts,  # noqa: E402
-                             record_feedback, write_alerts)
+from pipeline.notify import (build_alerts, care_text, confirmed_episodes, load_messages,  # noqa: E402
+                             read_alerts, record_feedback, write_alerts)
 from pipeline.onboarding import PERSONA_DIR, answer_problems, build_profile, load_persona  # noqa: E402
 from pipeline.questions import load_bank, load_hypotheses  # noqa: E402
 from pipeline.replay import replay  # noqa: E402
@@ -50,6 +50,8 @@ SECTIONS = {"A": "Your usual routine", "B": "Early signs", "C": "Context", "D": 
             "E": "How we tell you"}
 TREND_DAYS = 28
 ALERT_HOURS = "20:00"
+ALWAYS_ASK = "follow_up"      # the app always asks whether a change matches; the question is not shown
+NOTE_MAX = 2000
 
 
 def _num(v) -> float | None:
@@ -84,6 +86,7 @@ class Engine:
         if not self._session_path.exists():
             return
         self.session = json.loads(self._session_path.read_text(encoding="utf-8"))
+        self.session.setdefault("notes", {})
         self.onb = OnboardingProfile.model_validate(self.session["onb"])
         self._replay()
 
@@ -101,6 +104,8 @@ class Engine:
     def questions(self) -> list[dict]:
         out = []
         for q in self.bank.questions:
+            if q.id == ALWAYS_ASK:
+                continue
             out.append({
                 "id": q.id, "wording": q.wording, "followup": q.followup, "type": q.type, "role": q.role,
                 "section": SECTIONS[q.role], "answer": q.answer, "range": list(q.range) if q.range else None,
@@ -119,6 +124,9 @@ class Engine:
 
     def onboard(self, raw: list[dict]) -> dict:
         answers, problems = [], []
+        raw = [r for r in raw if r.get("question_id") != ALWAYS_ASK]
+        if ALWAYS_ASK in self.bank:
+            raw.append({"question_id": ALWAYS_ASK, "value": "yes"})
         for r in raw:
             qid = r.get("question_id")
             if qid not in self.bank:
@@ -145,7 +153,7 @@ class Engine:
                 f.unlink(missing_ok=True)
             self.onb = onb
             self.session = {"onb": json.loads(onb.model_dump_json()), "day": -1, "feedback": [],
-                            "seen": [], "read": []}
+                            "seen": [], "read": [], "notes": {}}
             self._replay()
             self._save()
         return self.state()
@@ -205,6 +213,22 @@ class Engine:
             self._save()
         return self.state()
 
+    def note(self, day: str, text: str) -> dict:
+        """Save the note for one day (empty text deletes it). Only days up to today can have notes."""
+        with self.lock:
+            if not self.session:
+                raise ValueError("onboarding not done")
+            d = date.fromisoformat(day)
+            if self.session["day"] < 0 or not self._date(0) <= d <= self._date(self.session["day"]):
+                raise ValueError("notes can only be written for days that have passed")
+            text = (text or "").strip()[:NOTE_MAX]
+            if text:
+                self.session["notes"][d.isoformat()] = text
+            else:
+                self.session["notes"].pop(d.isoformat(), None)
+            self._save()
+        return self.state()
+
     # ------------------------------------------------------------ state for the app
     def _fb(self, alert_id: str) -> str | None:
         for f in self.session["feedback"]:
@@ -242,7 +266,9 @@ class Engine:
         lines = a.message.split("\n")
         return {"id": a.id, "date": a.date.isoformat(), "time": ALERT_HOURS, "lines": lines,
                 "headline": lines[0], "features": feats, "feedback": self._fb(a.id),
-                "show_data": bool(s.show_data), "follow_up": bool(s.follow_up)}
+                "show_data": bool(s.show_data), "follow_up": bool(s.follow_up),
+                "care": care_text(a.pattern, self.onb, self.msgs),
+                "question": self.msgs.tones[s.communication_style or self.msgs.default_tone].question}
 
     def _profile(self, day: int) -> dict:
         c = self.res.combined
@@ -284,7 +310,8 @@ class Engine:
                 a["unread"] = a["id"] not in self.session["read"]
             out = {"phase": "live", "day": day, "n_days": n, "date": today.isoformat() if today else None,
                    "first_date": self._date(0).isoformat(), "profile": self._profile(day),
-                   "alerts": list(reversed(alerts)), "next_alert": None}
+                   "alerts": list(reversed(alerts)), "next_alert": None,
+                   "notes": dict(sorted(self.session["notes"].items(), reverse=True))}
             later = [a for a in self.alerts if today is None or a.date > today]
             if later:
                 out["next_alert"] = {"days": (later[0].date - (today or self._date(0))).days}

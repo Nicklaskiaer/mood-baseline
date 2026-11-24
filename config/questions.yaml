@@ -139,7 +139,7 @@ questions:
 
   - id: onset_speed
     wording: "How quickly do changes in your mood normally develop?"
-    followup: "Can you describe a typical start?"
+    followup: "Can you describe how the changes typically start?"
     type: S+F
     role: B
     answer: choice
@@ -285,7 +285,7 @@ questions:
     role: E
     answer: choice
     options:
-      direct: {label: "Direct and to the point", settings: {communication_style: direct}}
+      direct: {label: "Direct, no sugar-coating", settings: {communication_style: direct}}
       gentle: {label: "Gentle and supportive", settings: {communication_style: gentle}}
       brief: {label: "As short as possible", settings: {communication_style: brief}}
 

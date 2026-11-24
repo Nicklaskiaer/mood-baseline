@@ -48,10 +48,18 @@ class FeatureText(_Strict):
     down: Phrase
 
 
+class Care(_Strict):
+    depression_like: str
+    mania_like: str
+    advice: str
+    no_helpers: str
+
+
 class Messages(_Strict):
     forbidden_words: list[str]
     default_tone: str
     tones: dict[str, Tone]
+    care: Care | None = None
     features: dict[str, FeatureText]
 
 
@@ -153,6 +161,18 @@ def compose(top: list[Contribution], onb: OnboardingProfile, msgs: Messages) -> 
     message = "\n".join(lines)
     check_wording(message, msgs)
     return message
+
+
+def care_text(pattern: str, onb: OnboardingProfile, msgs: Messages) -> dict | None:
+    """The caring line and personal advice the app shows under an alert (None if not configured)."""
+    if msgs.care is None:
+        return None
+    helpers = _helpers(onb.texts.get("helpers"))
+    out = {"line": getattr(msgs.care, pattern),
+           "advice": msgs.care.advice.format(helpers=helpers) if helpers else msgs.care.no_helpers}
+    for v in out.values():
+        check_wording(v, msgs)
+    return out
 
 
 def build_alerts(persona: str, events: list[tuple[date, str, float, list[Contribution]]],
