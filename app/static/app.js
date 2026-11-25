@@ -17,8 +17,15 @@ const ui = { drafts: {}, tab: "home", dataTab: "overview", notesView: "calendar"
 const events = [];
 
 // ---------------------------------------------------------------- api
+// One session per browser (the hosted demo keeps each visitor's session apart; locally it is ignored).
+const SID = (() => {
+  const make = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  try { let id = localStorage.getItem("ally-sid"); if (!/^[0-9a-f]{32}$/.test(id || "")) { id = make(); localStorage.setItem("ally-sid", id); } return id; }
+  catch { return make(); }
+})();
 async function api(path, body) {
-  const r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const headers = { "X-Ally-Session": SID };
+  const r = await fetch("/api/" + path, body === undefined ? { headers } : { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -110,6 +117,7 @@ const IC = {
 // ---------------------------------------------------------------- render: root
 function render() {
   const scr = $("#screen");
+  $("#wake").hidden = S.ready !== false;
   if (S.phase !== "live") $("#lock").hidden = true;
   $("#onbBox").hidden = S.phase !== "onboarding";
   $("#timeBox").hidden = S.phase !== "live";
@@ -148,7 +156,7 @@ function renderOnboarding(scr) {
     return;
   }
   if (ui.stage === "building") {
-    scr.innerHTML = `<div class="center"><div class="spinner"></div><b>Reading your answers…</b></div>`;
+    scr.innerHTML = `<div class="center"><div class="spinner"></div><b>Reading your answers…</b><small class="wait">This can take up to 5 minutes.</small></div>`;
     return;
   }
   const qs = qList(), q = qs[ui.step], a = ui.answers[q.id] || {};
@@ -439,4 +447,11 @@ $("#applyPersona").onclick = () => {
   S = await api("state");
   if (S.phase === "live") { ui.stage = "done"; log("Resumed saved session"); }
   render();
+  // Woken from sleep: the server is still loading the model. Check until it is ready.
+  while (S.ready === false) {
+    await new Promise((ok) => setTimeout(ok, 5000));
+    if (ui.stage === "building") continue;
+    try { S = await api("state"); } catch { continue; }
+    render();
+  }
 })();

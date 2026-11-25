@@ -13,4 +13,4 @@ Demo of the Ally app from a DTU student project. It replays one person's daily s
 features against a personal baseline built from an onboarding questionnaire.
 
 **Not a diagnostic tool.** Nothing here has been clinically validated.
-Everyone who opens this link shares one demo session.
+Each browser gets its own demo session.

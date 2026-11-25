@@ -29,7 +29,7 @@ from pipeline.notify import (build_alerts, care_text, confirmed_episodes, load_m
 from pipeline.onboarding import PERSONA_DIR, answer_problems, build_profile, load_persona  # noqa: E402
 from pipeline.questions import load_bank, load_hypotheses  # noqa: E402
 from pipeline.replay import replay  # noqa: E402
-from pipeline.scoring import NLIScorer  # noqa: E402
+from pipeline.scoring import NLIScorer, _load_model  # noqa: E402
 
 APP_DIR = ROOT / "outputs" / "app"
 NAME = "app"
@@ -58,28 +58,53 @@ def _num(v) -> float | None:
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
 
 
-class Engine:
+class Shared:
+    """What every session reads: config, question bank, the replayed data and the NLI model."""
+
     def __init__(self) -> None:
         self.cfg = load_config(DEFAULT_CONFIG)
         self.bank = load_bank()
         self.pop = load_population_priors()
         self.msgs = load_messages()
         self.df = load_features(self.cfg.resolve(self.cfg.data.features_path))
-        self.lock = threading.RLock()
+        self.score_lock = threading.Lock()     # the scorer is not thread-safe; only scoring waits on it
         self._scorer: NLIScorer | None = None
+        self.ready = False                     # model loaded: onboarding is quick from now on
+
+    def scorer(self) -> NLIScorer:
+        if self._scorer is None:
+            self._scorer = NLIScorer(self.bank, load_hypotheses(), self.cfg.scoring)
+        return self._scorer
+
+    def warm_up(self) -> None:
+        """Load the local NLI model in the background so the first onboarding is quick."""
+        with self.score_lock:
+            c = self.cfg.scoring
+            _load_model(c.model, c.device, c.local_files_only)   # cached: the scorer reuses it
+        self.ready = True
+
+
+class Engine:
+    """One person's session, saved in its own folder (APP_DIR locally, one folder per visitor when hosted)."""
+
+    def __init__(self, shared: Shared | None = None, folder: Path = APP_DIR) -> None:
+        self.shared = shared = shared or Shared()
+        self.cfg, self.bank, self.pop, self.msgs, self.df = shared.cfg, shared.bank, shared.pop, shared.msgs, shared.df
+        self.dir = folder
+        self.lock = threading.RLock()
         self.session: dict | None = None
         self.onb: OnboardingProfile | None = None
         self.res = None
         self.alerts: list = []
-        APP_DIR.mkdir(parents=True, exist_ok=True)
         self._load()
 
     # ------------------------------------------------------------ persistence
     @property
     def _session_path(self) -> Path:
-        return APP_DIR / "session.json"
+        return self.dir / "session.json"
 
     def _save(self) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
         self._session_path.write_text(json.dumps(self.session, indent=1), encoding="utf-8")
 
     def _load(self) -> None:
@@ -91,14 +116,7 @@ class Engine:
         self._replay()
 
     def warm_up(self) -> None:
-        """Load the local NLI model in the background so the first onboarding is quick."""
-        with self.lock:
-            self._get_scorer()
-
-    def _get_scorer(self) -> NLIScorer:
-        if self._scorer is None:
-            self._scorer = NLIScorer(self.bank, load_hypotheses(), self.cfg.scoring)
-        return self._scorer
+        self.shared.warm_up()
 
     # ------------------------------------------------------------ onboarding
     def questions(self) -> list[dict]:
@@ -147,9 +165,12 @@ class Engine:
         if problems:
             raise ValueError("; ".join(problems))
         persona = Persona(name=NAME, description="Answered in the app", answers=answers)
+        with self.shared.score_lock:        # other sessions keep working while this one is scored
+            onb = build_profile(persona, self.bank, self.shared.scorer(), self.cfg.onboarding)
+        self.shared.ready = True
         with self.lock:
-            onb = build_profile(persona, self.bank, self._get_scorer(), self.cfg.onboarding)
-            for f in (APP_DIR / "feedback.jsonl", APP_DIR / "alerts.jsonl"):
+            self.dir.mkdir(parents=True, exist_ok=True)
+            for f in (self.dir / "feedback.jsonl", self.dir / "alerts.jsonl"):
                 f.unlink(missing_ok=True)
             self.onb = onb
             self.session = {"onb": json.loads(onb.model_dump_json()), "day": -1, "feedback": [],
@@ -167,7 +188,7 @@ class Engine:
 
     # ------------------------------------------------------------ replay
     def _replay(self) -> None:
-        fb_path, alerts_path = APP_DIR / "feedback.jsonl", APP_DIR / "alerts.jsonl"
+        fb_path, alerts_path = self.dir / "feedback.jsonl", self.dir / "alerts.jsonl"
         episodes = confirmed_episodes(read_alerts(alerts_path), fb_path, NAME)
         self.res = replay(self.df, self.onb, self.bank, self.cfg, self.pop, episodes=episodes)
         self.alerts = build_alerts(NAME, self.res.events, self.onb, self.msgs)
@@ -205,7 +226,7 @@ class Engine:
             if alert is None:
                 raise ValueError("unknown alert")
             today = self._date(self.session["day"])
-            record_feedback(APP_DIR / "feedback.jsonl", alert_id, confirmed, today)
+            record_feedback(self.dir / "feedback.jsonl", alert_id, confirmed, today)
             self.session["feedback"] = [f for f in self.session["feedback"] if f["alert_id"] != alert_id]
             self.session["feedback"].append({"alert_id": alert_id, "confirmed": confirmed,
                                              "replied_on": today.isoformat()})
@@ -298,6 +319,9 @@ class Engine:
                              "follow_up": s.follow_up, "onset": s.onset_speed}}
 
     def state(self) -> dict:
+        return {**self._state(), "ready": self.shared.ready}
+
+    def _state(self) -> dict:
         with self.lock:
             if not self.session:
                 return {"phase": "onboarding"}

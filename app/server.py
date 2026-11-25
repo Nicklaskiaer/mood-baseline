@@ -10,19 +10,52 @@ import argparse
 import json
 import logging
 import mimetypes
+import re
 import threading
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from engine import Engine
+from engine import APP_DIR, Engine, Shared
 
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("app")
+SID = re.compile(r"[0-9a-f]{32}")
+MAX_IN_MEMORY = 100        # older sessions are dropped from memory and reloaded from disk when used
+
+
+class Sessions:
+    """One engine locally; with per_visitor (hosted demo), one engine per browser session id."""
+
+    def __init__(self, per_visitor: bool) -> None:
+        self.shared = Shared()
+        self.per_visitor = per_visitor
+        self.single = None if per_visitor else Engine(self.shared)
+        self.engines: OrderedDict[str, Engine] = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, sid: str | None) -> Engine:
+        if not self.per_visitor:
+            return self.single
+        if not sid or not SID.fullmatch(sid):
+            raise ValueError("missing session id")
+        with self.lock:
+            e = self.engines.pop(sid, None)
+            if e is None:
+                e = Engine(self.shared, APP_DIR / "sessions" / sid)
+            self.engines[sid] = e
+            while len(self.engines) > MAX_IN_MEMORY:
+                self.engines.popitem(last=False)
+            return e
 
 
 class Handler(BaseHTTPRequestHandler):
-    engine: Engine
+    sessions: Sessions
+
+    @property
+    def engine(self) -> Engine:
+        return self.sessions.get(self.headers.get("X-Ally-Session"))
 
     def log_message(self, fmt, *args):  # quieter
         log.info("%s %s", self.command, self.path)
@@ -38,11 +71,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path
-        e = self.engine
-        if path == "/api/state":
-            return self._json(e.state())
-        if path == "/api/questions":
-            return self._json({"questions": e.questions(), "personas": e.personas()})
+        try:
+            if path == "/api/state":
+                return self._json(self.engine.state())
+            if path == "/api/questions":
+                e = self.engine
+                return self._json({"questions": e.questions(), "personas": e.personas()})
+        except ValueError as err:
+            return self._json({"error": str(err)}, 400)
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         f = (STATIC / rel).resolve()
         if STATIC.resolve() not in f.parents or not f.is_file():
@@ -59,8 +95,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         data = json.loads(raw) if raw else {}
-        e = self.engine
         try:
+            e = self.engine
             if path == "/api/onboard":
                 return self._json(e.onboard(data["answers"]))
             if path == "/api/advance":
@@ -82,10 +118,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 only for a hosted demo (deploy/hf)")
+    ap.add_argument("--sessions", action="store_true", help="one session per visitor (hosted demo)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    Handler.engine = Engine()
-    threading.Thread(target=Handler.engine.warm_up, daemon=True).start()
+    Handler.sessions = Sessions(args.sessions)
+    threading.Thread(target=Handler.sessions.shared.warm_up, daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Mood baseline app: http://{args.host}:{args.port}")
     srv.serve_forever()
