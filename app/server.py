@@ -81,12 +81,13 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 only for a hosted demo (deploy/hf)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     Handler.engine = Engine()
     threading.Thread(target=Handler.engine.warm_up, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Mood baseline app: http://127.0.0.1:{args.port}")
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Mood baseline app: http://{args.host}:{args.port}")
     srv.serve_forever()
 
 

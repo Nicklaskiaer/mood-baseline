@@ -19,6 +19,7 @@ html, body { margin: 0; height: 100%; }
 body { font: 15px/1.45 "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background: var(--stage); color: var(--ink); -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
+b, strong { font-weight: 600; }
 [hidden] { display: none !important; }
 
 /* ---------------- stage: phone + panel ---------------- */
@@ -95,14 +96,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip { flex: none; border: 1px solid var(--glass-edge); background: rgba(255,255,255,.55); border-radius: 20px; padding: 6px 13px; font-size: 13.5px; cursor: pointer; }
 .chip.on { background: var(--deep); color: #fff; border-color: var(--deep); }
 svg.chart { width: 100%; height: auto; display: block; } .chart text { font-size: 10px; fill: var(--muted); }
-.key { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 6px; }
-.key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.key { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.key span { display: inline-flex; align-items: center; gap: 6px; line-height: 1; }
+.key i { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
 
 .list .item, .item { display: flex; gap: 12px; padding: 13px 14px; background: var(--card); border: 1px solid var(--glass-edge); border-radius: 18px; margin-bottom: 10px; cursor: pointer;
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .item .ic { width: 36px; height: 36px; border-radius: 12px; background: var(--out-soft); color: var(--out); display: grid; place-items: center; flex: none; }
 .item .ic.soft { background: var(--aqua); color: var(--deep); }
-.item b { display: block; } .item span { color: var(--muted); font-size: 13px; }
+.item { align-items: center; }
+.item > div:not(.ic) { min-width: 0; }
+.item b { display: block; font-size: 15px; } .item span { color: var(--muted); font-size: 13px; }
+.item .clip { margin: 2px 0 0; -webkit-line-clamp: 1; }
 .item .unread { width: 9px; height: 9px; border-radius: 50%; background: var(--deep); margin-left: auto; align-self: center; flex: none; }
 .empty { text-align: center; color: var(--muted); padding: 40px 20px; }
 .back { background: none; border: 0; color: var(--deep); font-weight: 600; padding: 4px 0 6px; cursor: pointer; font-size: 15px; }
@@ -180,9 +185,10 @@ textarea.inp { min-height: 130px; resize: none; }
 .care .who { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.8); }
 .care .who img { width: 30px; height: 31px; object-fit: cover; }
 .clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); margin: 0 0 6px; }
-.cal { padding: 12px; }
+.cal { padding: 14px; }
+.cal .key { padding: 0 2px; margin-top: 12px; }
 .calhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.calhead b { font-family: var(--serif); font-weight: 400; font-size: 22px; }
+.calhead b { font-size: 16px; font-weight: 600; }
 .calhead button { border: 0; background: rgba(255,255,255,.6); border-radius: 50%; font-size: 20px; line-height: 1; color: var(--deep); width: 34px; height: 34px; cursor: pointer; }
 .calhead button:disabled { color: var(--line); background: none; cursor: default; }
 .grid7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
@@ -194,7 +200,7 @@ textarea.inp { min-height: 130px; resize: none; }
 .grid7 > span.off { color: rgba(24,56,76,.3); }
 .mks { display: flex; gap: 3px; height: 6px; }
 .mk { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
-.mk.note { background: var(--teal); } .mk.alert { background: var(--out); }
-.today .mk.note { background: var(--aqua); }
-.key .mk { margin-right: 5px; vertical-align: 1px; }
-#noteTxt { min-height: 200px; margin: 4px 0 0; }
+.mk.m-note { background: var(--teal); } .mk.m-alert { background: var(--out); }
+.today .mk.m-note { background: var(--aqua); }
+.key .mk { width: 8px; height: 8px; border-radius: 50%; }
+#noteTxt { min-height: 200px; margin: 0; border-radius: var(--radius); background: var(--card-solid); line-height: 1.5; }

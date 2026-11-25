@@ -1,0 +1,12 @@
+pandas==3.0.5
+numpy==2.5.2
+pydantic==2.14.2
+pyyaml==6.0.3
+pyarrow==25.0.1
+matplotlib==3.11.1
+transformers==5.20.1
+tokenizers==0.23.3
+safetensors==0.8.0
+sentencepiece==0.2.2
+protobuf==7.36.2
+huggingface-hub==2.2.0

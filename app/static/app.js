@@ -8,6 +8,7 @@ const FULLWEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const dt = (iso) => new Date(iso + "T12:00:00");
 const dShort = (iso) => `${dt(iso).getDate()} ${MONTH[dt(iso).getMonth()]}`;
 const dLong = (iso) => `${WEEK[dt(iso).getDay()]} ${dShort(iso)} ${dt(iso).getFullYear()}`;
+const dDay = (iso) => `${FULLWEEK[dt(iso).getDay()]} ${dShort(iso)}`;   // the one date format inside the phone
 
 let S = { phase: "loading" };           // server state
 let Q = null, PERSONAS = {};            // question bank, persona fixtures
@@ -70,7 +71,7 @@ function lineChart(series, { height = 130 } = {}) {
   const yl = [hi - padv, lo + padv].map((v) => `<text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${esc(fmt(series.kind, v))}</text>`).join("");
   const xl = `<text x="${L}" y="${H - 5}">${esc(dShort(pts[0].date))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(dShort(pts[pts.length - 1].date))}</text>`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.label)} over time">${band}${muLine}${path}${dots}${yl}${xl}</svg>
-    <div class="key"><span><i style="background:var(--band)"></i>your usual range</span><span><i style="background:var(--accent)"></i>${esc(series.label.toLowerCase())}</span><span><i style="background:var(--out);border-radius:50%"></i>outside usual range</span></div>`;
+    <div class="key"><span><i style="background:var(--band)"></i>Usual range</span><span><i style="background:var(--out);border-radius:50%"></i>Outside it</span></div>`;
 }
 function scoreChart(sc) {
   const W = 330, H = 110, L = 28, R = 8, T = 8, B = 20, pts = sc.points;
@@ -84,7 +85,7 @@ function scoreChart(sc) {
     <line x1="${L}" x2="${W - R}" y1="${Y(sc.threshold)}" y2="${Y(sc.threshold)}" stroke="var(--out)" stroke-dasharray="4 3" stroke-width="1"/>
     <text x="${L - 4}" y="${Y(sc.threshold) + 3}" text-anchor="end">alert</text>${marks}${path}
     <text x="${L}" y="${H - 5}">${esc(dShort(pts[0].date))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(dShort(pts[pts.length - 1].date))}</text></svg>
-    <div class="key"><span><i style="background:var(--accent)"></i>overall change</span><span><i style="background:var(--out)"></i>notification sent</span></div>`;
+    <div class="key"><span><i style="background:var(--out)"></i>Message sent</span></div>`;
 }
 
 // ---------------------------------------------------------------- icons
@@ -147,7 +148,7 @@ function renderOnboarding(scr) {
     return;
   }
   if (ui.stage === "building") {
-    scr.innerHTML = `<div class="center"><div class="spinner"></div><b style="color:var(--ink)">Reading your answers…</b><p>Scoring your free-text answers locally and building your starting profile.</p></div>`;
+    scr.innerHTML = `<div class="center"><div class="spinner"></div><b>Reading your answers…</b></div>`;
     return;
   }
   const qs = qList(), q = qs[ui.step], a = ui.answers[q.id] || {};
@@ -161,11 +162,11 @@ function renderOnboarding(scr) {
   else if (q.answer === "time") input = `<input class="inp" id="val" type="time" value="${esc(a.value ?? "")}">`;
   else if (q.answer === "choice") input = q.options.map((o) => opt(o, false)).join("");
   else if (q.answer === "multi_choice") input = q.options.map((o) => opt(o, true)).join("");
-  else input = `<textarea class="inp" id="txt" placeholder="In your own words…">${esc(a.text ?? "")}</textarea>${q.followup ? `<p class="note">${esc(q.followup)} Include it in your answer if you like.</p>` : ""}`;
+  else input = `<textarea class="inp" id="txt" placeholder="In your own words…">${esc(a.text ?? "")}</textarea>${q.followup ? `<p class="note">${esc(q.followup)}</p>` : ""}`;
   const fu = q.followup && q.answer !== "text" ? `<div class="fu"><label for="fu">${esc(q.followup)} <i>(optional)</i></label><textarea class="inp" id="fu" style="min-height:76px">${esc(a.text ?? "")}</textarea></div>` : "";
   const last = ui.step === qs.length - 1;
   scr.innerHTML = `<div class="scroll"><div class="progress"><i style="width:${pct}%"></i></div>
-    <div class="eyebrow">${esc(q.section)} · ${ui.step + 1}/${qs.length}</div><div class="q">${esc(q.wording)}</div>${input}${fu}
+    <div class="eyebrow">${ui.step + 1} / ${qs.length}</div><div class="q">${esc(q.wording)}</div>${input}${fu}
     <div class="err">${esc(ui.err)}</div></div>
     <div class="nav">${ui.step ? `<button class="btn ghost" id="back" style="flex:none">Back</button>` : ""}<button class="skip" id="skip">Skip</button><button class="btn accent" id="next">${last ? "Finish" : "Next"}</button></div>`;
   const save = () => {
@@ -206,7 +207,7 @@ function renderSummary(scr) {
   const p = S.profile;
   const f = (k) => p.features.find((x) => x.feature === k);
   const watch = (st, title) => (p.watch[st].length ? `<div class="card"><h3>${title}</h3>${p.watch[st].map((w) => `<div class="kv"><b>${esc(w.label)}</b><span>${DIR[w.direction]} than usual</span></div>`).join("")}</div>` : "");
-  scr.innerHTML = `<div class="scroll"><div class="title">Here is what we understood</div><p class="sub">This is your starting point. It improves as your watch and phone data comes in.</p>
+  scr.innerHTML = `<div class="scroll"><div class="title">Here is what we understood</div><p class="sub">It improves as your watch and phone data comes in.</p>
     <div class="card"><h3>Your usual</h3>${["sleep_duration", "sleep_onset", "wake_time", "steps"].map((k) => f(k) ? `<div class="kv"><span>${esc(f(k).label)}</span><b>${esc(fmt(f(k).kind, f(k).mu))}</b></div>` : "").join("")}</div>
     ${watch("mania", "When you feel high, we watch for")}${watch("depression", "When you feel low, we watch for")}
     <div class="card"><h3>How we tell you</h3><div class="kv"><span>Tone</span><b>${esc(p.settings.tone || "default")}</b></div>
@@ -277,18 +278,16 @@ const alertOn = (iso) => S.alerts.find((a) => a.date === iso);
 // Home: kept simple on purpose. No numbers, so people who don't want to see their data every day don't have to.
 function homeView() {
   if (S.day < 0) {
-    return `<div class="title">You're all set</div><p class="sub">${esc(dLong(S.first_date))}</p>
-      <div class="card status"><div class="dot">${IC.check}</div><div><b>We're getting to know you</b><span>Your first watch data arrives tonight.</span></div></div>
-      <p class="note">Nothing to do now. Use your phone and watch as usual; we only get in touch if something changes. In the emulator, move time forward with “Next day”.</p>`;
+    return `<div class="title">You're all set</div>
+      <div class="card status"><div class="dot">${IC.check}</div><div><b>We're getting to know you</b></div></div>`;
   }
   const diff = S.cards.some((c) => c.out), fresh = S.alerts.find((a) => a.unread), note = S.notes[S.date];
-  return `<div class="title">Good evening</div><p class="sub">${esc(FULLWEEK[dt(S.date).getDay()])} ${esc(dShort(S.date))}</p>
+  return `<div class="title">Good evening</div><p class="sub">${esc(dDay(S.date))}</p>
     <div class="card status ${diff ? "diff" : ""}"><div class="dot">${diff ? IC.diff : IC.check}</div>
-      <div><b>${diff ? "Today looks a little different" : "Today looks like your usual"}</b><span>${diff ? "That's okay. One day on its own says little." : "Nothing to do. We'll tell you if something changes."}</span></div></div>
-    ${fresh ? `<div class="item" data-open="${esc(fresh.id)}"><div class="ic">${IC.bell}</div><div><b>We sent you a message</b><span>${esc(dLong(fresh.date))} · tap to read</span></div><i class="unread"></i></div>` : ""}
-    <div class="card"><h3>How was today?</h3><p class="clip">${note ? esc(note) : "Writing a few words about your day can help you look back later."}</p>
-      <button class="btn block" data-day="${esc(S.date)}">${note ? "Edit today's note" : "Write a note about today"}</button></div>
-    <button class="btn ghost block" data-go="data">See my data</button>`;
+      <div><b>${diff ? "Today looks a little different" : "Today looks like your usual"}</b>${diff ? "<span>One day on its own says little.</span>" : ""}</div></div>
+    ${fresh ? `<div class="item" data-open="${esc(fresh.id)}"><div class="ic">${IC.bell}</div><div><b>New message from Ally</b><span>${esc(dDay(fresh.date))}</span></div><i class="unread"></i></div>` : ""}
+    <div class="card"><h3>How was today?</h3>${note ? `<p class="clip">${esc(note)}</p>` : ""}
+      <button class="btn block" data-day="${esc(S.date)}">${note ? "Edit note" : "Write a note"}</button></div>`;
 }
 
 // My Data: Overview (the former Today screen) and Trends.
@@ -299,38 +298,33 @@ function dataView() {
 function overviewBody() {
   if (S.day < 0) {
     const p = S.profile;
-    return `<p class="sub">${esc(dLong(S.first_date))}</p>
-      <div class="card status"><div class="dot">${IC.check}</div><div><b>Baseline from your answers</b><span>Your first watch data arrives tonight.</span></div></div>
-      <div class="card"><h3>Your starting baseline (100% your answers)</h3>${p.features.slice(0, 4).map((f) => `<div class="kv"><span>${esc(f.label)}</span><b>${esc(fmt(f.kind, f.mu))}</b></div>`).join("")}</div>`;
+    return `<div class="card"><h3>Your starting baseline</h3>${p.features.slice(0, 4).map((f) => `<div class="kv"><span>${esc(f.label)}</span><b>${esc(fmt(f.kind, f.mu))}</b></div>`).join("")}</div>`;
   }
   const out = S.cards.filter((c) => c.out), cards = S.cards.map((c) => {
-    const note = c.x == null ? "Watch not worn" : c.out ? "Outside your usual" : "Within your usual";
-    return `<div class="metric ${c.out ? "out" : ""}"><div class="l">${esc(c.label)}</div><div class="v">${esc(fmt(c.kind, c.x))}</div><div class="u st">${esc(note)}</div>${c.mu != null ? `<div class="u">Usual ${esc(fmt(c.kind, c.mu))}</div>` : ""}</div>`;
+    const note = c.x == null ? "Watch not worn" : c.out ? "Outside your usual" : "";
+    return `<div class="metric ${c.out ? "out" : ""}"><div class="l">${esc(c.label)}</div><div class="v">${esc(fmt(c.kind, c.x))}</div>${note ? `<div class="u st">${note}</div>` : ""}${c.mu != null ? `<div class="u">Usual ${esc(fmt(c.kind, c.mu))}</div>` : ""}</div>`;
   }).join("");
   const lam = S.profile.lam, nd = Math.round(S.profile.n_eff);
-  return `<p class="sub">${esc(FULLWEEK[dt(S.date).getDay()])} ${esc(dShort(S.date))} · synced from your watch at 20:00</p>
+  return `<p class="sub">${esc(dDay(S.date))}</p>
     <div class="card status ${out.length ? "diff" : ""}"><div class="dot">${out.length ? IC.diff : IC.check}</div>
-      <div><b>${out.length ? "A little different today" : "Within your usual range"}</b><span>${out.length ? esc(out.map((c) => c.label).join(", ")) + " outside your usual" : "Nothing to do. We'll tell you if something changes."}</span></div></div>
+      <div><b>${out.length ? "A little different today" : "Within your usual range"}</b></div></div>
     <div class="grid">${cards}</div>
     <div class="card"><h3>Your baseline</h3><div class="bar"><i class="sr" style="width:${Math.round(lam * 100)}%"></i><i class="sensor" style="width:${100 - Math.round(lam * 100)}%"></i></div>
-      <div class="legend"><span>${Math.round(lam * 100)}% your answers</span><span>${100 - Math.round(lam * 100)}% your data (${nd} days)</span></div></div>
-    <p class="note">Not a diagnosis. This only compares you with your own usual.</p>`;
+      <div class="legend"><span>${Math.round(lam * 100)}% your answers</span><span>${100 - Math.round(lam * 100)}% your data (${nd} days)</span></div></div>`;
 }
 function trendsBody() {
   if (S.day < 0) return `<div class="empty">Trends appear after your first day of data.</div>`;
   const s = S.trends.find((t) => t.feature === ui.trend) || S.trends[0];
-  return `<p class="sub">Last ${s.points.length} days</p>
-    <div class="chips">${S.trends.map((t) => `<button class="chip ${t.feature === s.feature ? "on" : ""}" data-trend="${t.feature}">${esc(t.label)}</button>`).join("")}</div>
+  return `<div class="chips">${S.trends.map((t) => `<button class="chip ${t.feature === s.feature ? "on" : ""}" data-trend="${t.feature}">${esc(t.label)}</button>`).join("")}</div>
     <div class="card"><h3>${esc(s.label)}</h3>${lineChart(s, { height: 170 })}</div>
-    <div class="card"><h3>Overall change from your usual</h3>${scoreChart(S.score)}</div>
-    <p class="note">Weekdays and weekends have separate usual ranges.</p>`;
+    <div class="card"><h3>Overall change from your usual</h3>${scoreChart(S.score)}</div>`;
 }
 
 // Notes: one note per day, as a calendar or a list.
 function notesView() {
   if (ui.noteDay) return noteEditor(ui.noteDay);
-  if (S.day < 0) return `<div class="title">My Notes</div><div class="empty">Notes open after your first day.<br>You can then write about any day that has passed.</div>`;
-  return `<div class="title">My Notes</div>${seg("notesView", [["calendar", "Show as calendar"], ["list", "Show as list"]])}
+  if (S.day < 0) return `<div class="title">My Notes</div><div class="empty">Notes open after your first day.</div>`;
+  return `<div class="title">My Notes</div>${seg("notesView", [["calendar", "Calendar"], ["list", "List"]])}
     ${ui.notesView === "list" ? notesList() : calendar()}`;
 }
 function calendar() {
@@ -344,55 +338,51 @@ function calendar() {
   for (let i = 0; i < lead; i++) cells += `<span></span>`;
   for (let d = 1; d <= days; d++) {
     const iso = isoDay(new Date(y, m - 1, d)), on = iso >= S.first_date && iso <= S.date;
-    const marks = `${S.notes[iso] ? '<i class="mk note"></i>' : ""}${alertOn(iso) ? '<i class="mk alert"></i>' : ""}`;
+    const marks = `${S.notes[iso] ? '<i class="mk m-note"></i>' : ""}${alertOn(iso) ? '<i class="mk m-alert"></i>' : ""}`;
     cells += on ? `<button class="${iso === S.date ? "today" : ""}" data-day="${iso}">${d}<span class="mks">${marks}</span></button>` : `<span class="off">${d}</span>`;
   }
   return `<div class="card cal"><div class="calhead"><button ${prev < first ? "disabled" : ""} data-month="${prev}">‹</button><b>${MONTH[m - 1]} ${y}</b><button ${next > last ? "disabled" : ""} data-month="${next}">›</button></div>
     <div class="grid7 wd">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<span>${w}</span>`).join("")}</div><div class="grid7">${cells}</div>
-    <div class="key"><span><i class="mk note"></i>note</span><span><i class="mk alert"></i>message from Ally</span></div></div>
-    <p class="note">Tap a day to write or read its note.</p>`;
+    <div class="key"><span><i class="mk m-note"></i>Note</span><span><i class="mk m-alert"></i>Message</span></div></div>`;
 }
 function notesList() {
   const days = Object.keys(S.notes);
-  if (!days.length) return `<div class="empty">No notes yet.<br>Tap a day in the calendar to write one.</div>`;
+  if (!days.length) return `<div class="empty">No notes yet.</div>`;
   return `<div class="list">${days.map((d) => `<div class="item" data-day="${d}"><div class="ic soft">${alertOn(d) ? IC.bell : IC.note}</div>
-    <div style="min-width:0"><b>${esc(dLong(d))}</b><span class="clip">${esc(S.notes[d])}</span></div></div>`).join("")}</div>`;
+    <div><b>${esc(dDay(d))}</b><span class="clip">${esc(S.notes[d])}</span></div></div>`).join("")}</div>`;
 }
 function noteEditor(iso) {
   const a = alertOn(iso), text = S.notes[iso] || "", draft = ui.drafts[iso] ?? text;
-  return `<button class="back" id="noteBack">‹ My Notes</button><div class="title" style="font-size:24px">${esc(FULLWEEK[dt(iso).getDay()])} ${esc(dShort(iso))}</div>
-    <p class="sub">${iso === S.date ? "Today" : esc(String(dt(iso).getFullYear()))}</p>
-    ${a ? `<div class="item" data-open="${esc(a.id)}"><div class="ic">${IC.bell}</div><div><b>Ally sent you a message this day</b><span>${esc(a.headline.replace(/:$/, ""))}</span></div></div>` : ""}
-    <textarea class="inp" id="noteTxt" placeholder="How was this day? What happened, how did you feel?">${esc(draft)}</textarea>
-    <div class="fb"><button class="btn accent" id="noteSave">Save note</button>${text ? `<button class="btn" id="noteDel">Delete</button>` : ""}</div>
-    <p class="note">Notes stay on this device.</p>`;
+  return `<button class="back" id="noteBack">‹ My Notes</button><div class="title">${iso === S.date ? "Today" : esc(dDay(iso))}</div>
+    ${a ? `<div class="item" data-open="${esc(a.id)}"><div class="ic">${IC.bell}</div><div><b>Message from Ally</b></div></div>` : ""}
+    <textarea class="inp" id="noteTxt" placeholder="How was your day?">${esc(draft)}</textarea>
+    <div class="fb"><button class="btn accent" id="noteSave">Save</button>${text ? `<button class="btn" id="noteDel">Delete</button>` : ""}</div>`;
 }
 function alertsView() {
-  if (!S.alerts.length) return `<div class="title">Alerts</div><div class="empty">No notifications yet.<br>You'll only hear from us if your routine changes.</div>`;
-  return `<div class="title">Alerts</div><p class="sub">${S.alerts.length} so far</p><div class="list">${S.alerts.map((a) => `<div class="item" data-open="${esc(a.id)}">
-    <div class="ic">${IC.bell}</div><div><b>${esc(a.headline.replace(/:$/, ""))}</b><span>${esc(dLong(a.date))} · ${a.feedback ? (a.feedback === "yes" ? "You said it matches" : "You said it doesn't match") : "No reply yet"}</span></div>${a.unread ? '<i class="unread"></i>' : ""}</div>`).join("")}</div>`;
+  if (!S.alerts.length) return `<div class="title">Alerts</div><div class="empty">No messages yet.</div>`;
+  return `<div class="title">Alerts</div><div class="list">${S.alerts.map((a) => `<div class="item" data-open="${esc(a.id)}">
+    <div class="ic">${IC.bell}</div><div><b>A change from your usual</b><span>${esc(dDay(a.date))}${a.feedback ? "" : " · No reply yet"}</span></div>${a.unread ? '<i class="unread"></i>' : ""}</div>`).join("")}</div>`;
 }
 function alertDetail(a) {
   const bullets = a.lines.slice(1).filter((l) => l.startsWith("- "));
-  const fb = a.feedback ? `<div class="thanks">${a.feedback === "yes" ? "Thanks. We'll give these signals more weight for you from now on." : "Thanks. We won't change what we watch for."}</div>`
+  const fb = a.feedback ? `<div class="thanks">${a.feedback === "yes" ? "Thanks. Ally will learn from this." : "Thanks for letting us know."}</div>`
     : `<div class="card"><b>${esc(a.question)}</b><div class="fb"><button class="btn accent" data-fb="${esc(a.id)}|yes">Yes</button><button class="btn" data-fb="${esc(a.id)}|no">Not really</button></div></div>`;
-  return `<button class="back" id="backBtn">‹ Alerts</button><div class="title">A change from your usual</div><p class="sub">${esc(dLong(a.date))} · ${a.time}</p>
+  return `<button class="back" id="backBtn">‹ Alerts</button><div class="title">A change from your usual</div><p class="sub">${esc(dDay(a.date))} · ${a.time}</p>
     <div class="card msg"><p>${esc(a.headline.replace(/:$/, "."))}</p>${bullets.map((b) => `<p>• ${esc(b.slice(2))}</p>`).join("")}</div>
     ${a.care ? `<div class="card care"><div class="who">${IC.mascot}From Ally</div><p><b>${esc(a.care.line)}</b></p><p>${esc(a.care.advice)}</p></div>` : ""}
     ${a.show_data ? a.features.map((f) => `<div class="card"><h3>${esc(f.label)}</h3>${lineChart(f.series, { height: 150 })}</div>`).join("") : ""}
-    ${fb}<button class="btn ghost block" data-day="${esc(a.date)}">${S.notes[a.date] ? "Read your note from this day" : "Write a note about this day"}</button>
-    <p class="note">Not a diagnosis. This describes a change from your own usual.</p>`;
+    ${fb}<button class="btn ghost block" data-day="${esc(a.date)}">${S.notes[a.date] ? "Your note" : "Write a note"}</button>
+    <p class="note">Not a diagnosis.</p>`;
 }
 function profileView() {
   const p = S.profile, w = (st, title) => (p.watch[st].length ? `<div class="card"><h3>${title}</h3>${p.watch[st].map((x) => `<div class="kv"><b>${esc(x.label)}</b><span>${DIR[x.direction]} than usual</span></div>`).join("")}</div>` : "");
-  return `<div class="title">Profile</div><p class="sub">What we know about you</p>
+  return `<div class="title">Profile</div>
     <div class="card"><h3>Baseline today</h3>${p.features.slice(0, 5).map((f) => `<div class="kv"><span>${esc(f.label)}</span><b>${esc(fmt(f.kind, f.mu))}</b></div>`).join("")}
       <div class="bar"><i class="sr" style="width:${Math.round(p.lam * 100)}%"></i><i class="sensor" style="width:${100 - Math.round(p.lam * 100)}%"></i></div>
       <div class="legend"><span>${Math.round(p.lam * 100)}% answers</span><span>${100 - Math.round(p.lam * 100)}% data</span></div></div>
     ${w("mania", "When you feel high, we watch")}${w("depression", "When you feel low, we watch")}
-    <div class="card"><h3>Notifications</h3><div class="kv"><span>Tone</span><b>${esc(p.settings.tone || "default")}</b></div><div class="kv"><span>Show numbers</span><b>${p.settings.show_data ? "Yes" : "No"}</b></div>
-      <p class="note" style="margin:8px 0 0">We always ask whether a change matches how you feel. Your reply helps Ally learn.</p></div>
-    <button class="btn block" id="redo">${ui.confirmReset ? "Tap again to delete everything and start over" : "Redo onboarding"}</button>`;
+    <div class="card"><h3>Notifications</h3><div class="kv"><span>Tone</span><b>${esc(p.settings.tone || "default")}</b></div><div class="kv"><span>Show numbers</span><b>${p.settings.show_data ? "Yes" : "No"}</b></div></div>
+    <button class="btn block" id="redo">${ui.confirmReset ? "Tap again to delete everything" : "Redo onboarding"}</button>`;
 }
 
 // ---------------------------------------------------------------- lock screen with notification
@@ -403,8 +393,7 @@ function renderLock() {
   lock.hidden = false; $("#phone").classList.add("locked");
   lock.innerHTML = `<div class="lt">${esc(FULLWEEK[dt(a.date).getDay()])}, ${esc(dShort(a.date))}</div><div class="big">${a.time}</div>
     <div class="banner" id="banner"><div class="appic">${IC.mascot}</div>
-      <div style="flex:1"><div class="t"><span>Ally</span><span>now</span></div><b>A change from your usual</b><p>${esc(a.headline.replace(/[:.]$/, "") + ".")}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}</p></div></div>
-    <div class="hint">Tap the notification to open · tap elsewhere to unlock</div>`;
+      <div style="flex:1"><div class="t"><span>Ally</span><span>now</span></div><b>A change from your usual</b><p>${esc(a.headline.replace(/[:.]$/, "") + ".")}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}</p></div></div>`;
   $("#banner").onclick = (e) => { e.stopPropagation(); openFromBanner(a.id); };
   lock.onclick = async () => { S = await api("mark", { alert_id: a.id, what: "seen" }); render(); };
   $("#sbTime").textContent = a.time;
@@ -420,7 +409,7 @@ async function advance(spec) {
   const got = S.alerts.filter((a) => a.unseen);
   log(`${S.day - day0} day${S.day - day0 === 1 ? "" : "s"} passed. Watch data synced for ${dShort(S.date)}`);
   if (S.alerts.length > before) log(`Notification delivered: ${got[0]?.headline.replace(/:$/, "")}`);
-  ui.toast = "Synced from watch"; render(); setTimeout(() => { ui.toast = ""; if (S.phase === "live") render(); }, 1800);
+  render();
 }
 async function resetApp() {
   S = await api("reset", {}); ui.stage = "welcome"; ui.step = 0; ui.answers = {}; ui.confirmReset = false; ui.tab = "home"; ui.openAlert = null; ui.noteDay = null; ui.calMonth = null; ui.drafts = {};
