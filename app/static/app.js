@@ -13,7 +13,7 @@ const dDay = (iso) => `${FULLWEEK[dt(iso).getDay()]} ${dShort(iso)}`;   // the o
 let S = { phase: "loading" };           // server state
 let Q = null, PERSONAS = {};            // question bank, persona fixtures
 const ui = { drafts: {}, tab: "home", dataTab: "overview", notesView: "calendar", noteDay: null, calMonth: null, openAlert: null,
-             trend: "sleep_duration", step: 0, answers: {}, err: "", stage: "welcome", busy: false, toast: "", confirmReset: false };
+             trend: "sleep_duration", range: "30", rangeEnd: null, hist: null, histKey: "", step: 0, answers: {}, err: "", stage: "welcome", busy: false, toast: "", confirmReset: false };
 const events = [];
 
 // ---------------------------------------------------------------- api
@@ -56,7 +56,12 @@ function fmt(kind, v) {
 }
 
 // ---------------------------------------------------------------- charts
-function lineChart(series, { height = 130 } = {}) {
+// x-axis end labels; a window of half a year or more shows month and year instead of the day
+function xLabels(from, to, W, R, L, H) {
+  const long = (dt(to) - dt(from)) / 864e5 >= 180, f = (iso) => (long ? `${MONTH[dt(iso).getMonth()]} ${dt(iso).getFullYear()}` : dShort(iso));
+  return `<text x="${L}" y="${H - 5}">${esc(f(from))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(f(to))}</text>`;
+}
+function lineChart(series, { height = 130, from, to, binDays = 1 } = {}) {
   const W = 330, H = height, L = 40, R = 8, T = 8, B = 20;
   const pts = series.points;
   const vals = pts.flatMap((p) => [p.x, p.lo, p.hi]).filter((v) => v != null);
@@ -73,25 +78,26 @@ function lineChart(series, { height = 130 } = {}) {
   let path = "", seg = [];
   const flush = () => { if (seg.length > 1) path += `<polyline points="${seg.join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>`; seg = []; };
   pts.forEach((p, i) => { if (p.x == null) flush(); else seg.push(`${X(i)},${Y(p.x)}`); }); flush();
-  const dots = pts.map((p, i) => (p.x == null ? "" :
+  const dense = pts.length > 60;          // long windows: only the points outside the usual range get a dot
+  const dots = pts.map((p, i) => (p.x == null || (dense && !p.out) ? "" :
     `<circle cx="${X(i)}" cy="${Y(p.x)}" r="${p.out ? 4 : 2.2}" fill="${p.out ? "var(--out)" : "var(--accent)"}" stroke="#fff" stroke-width="${p.out ? 1.5 : 0}"/>`)).join("");
   const yl = [hi - padv, lo + padv].map((v) => `<text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${esc(fmt(series.kind, v))}</text>`).join("");
-  const xl = `<text x="${L}" y="${H - 5}">${esc(dShort(pts[0].date))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(dShort(pts[pts.length - 1].date))}</text>`;
+  const xl = xLabels(from || pts[0].date, to || pts[pts.length - 1].date, W, R, L, H);
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.label)} over time">${band}${muLine}${path}${dots}${yl}${xl}</svg>
-    <div class="key"><span><i style="background:var(--band)"></i>Usual range</span><span><i style="background:var(--out);border-radius:50%"></i>Outside it</span></div>`;
+    <div class="key"><span><i style="background:var(--band)"></i>Usual range</span><span><i style="background:var(--out);border-radius:50%"></i>${binDays > 1 ? "Some days outside it" : "Outside it"}</span>${binDays > 1 ? `<span>Each point averages ${binDays} days</span>` : ""}</div>`;
 }
-function scoreChart(sc) {
+function scoreChart(sc, { from, to } = {}) {
   const W = 330, H = 110, L = 28, R = 8, T = 8, B = 20, pts = sc.points;
   const max = Math.max(sc.threshold * 1.6, ...pts.map((p) => p.d ?? 0)) || 1;
   const X = (i) => L + (i * (W - L - R)) / Math.max(1, pts.length - 1), Y = (v) => T + (1 - v / max) * (H - T - B);
   let path = "", seg = [];
   const flush = () => { if (seg.length > 1) path += `<polyline points="${seg.join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2"/>`; seg = []; };
   pts.forEach((p, i) => (p.d == null ? flush() : seg.push(`${X(i)},${Y(p.d)}`))); flush();
-  const marks = pts.map((p, i) => (sc.alerts.includes(p.date) ? `<line x1="${X(i)}" x2="${X(i)}" y1="${T}" y2="${H - B}" stroke="var(--out)" stroke-width="2" opacity=".7"/>` : "")).join("");
+  const marks = pts.map((p, i) => (p.alert ? `<line x1="${X(i)}" x2="${X(i)}" y1="${T}" y2="${H - B}" stroke="var(--out)" stroke-width="2" opacity=".7"/>` : "")).join("");
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Overall change from your usual">
     <line x1="${L}" x2="${W - R}" y1="${Y(sc.threshold)}" y2="${Y(sc.threshold)}" stroke="var(--out)" stroke-dasharray="4 3" stroke-width="1"/>
     <text x="${L - 4}" y="${Y(sc.threshold) + 3}" text-anchor="end">alert</text>${marks}${path}
-    <text x="${L}" y="${H - 5}">${esc(dShort(pts[0].date))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(dShort(pts[pts.length - 1].date))}</text></svg>
+    ${xLabels(from || pts[0].date, to || pts[pts.length - 1].date, W, R, L, H)}</svg>
     <div class="key"><span><i style="background:var(--out)"></i>Message sent</span></div>`;
 }
 
@@ -238,6 +244,18 @@ function renderLive(scr) {
   bindLive(scr);
 }
 function bindLive(scr) {
+  scr.querySelectorAll("[data-range]").forEach((b) => (b.onclick = () => { ui.range = b.dataset.range; if (ui.range === "all") ui.rangeEnd = null; render(); }));
+  scr.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => stepRange(Number(b.dataset.step))));
+  const hist = scr.querySelector("#hist");
+  if (hist) {                    // swipe the charts sideways to slide the window (right = earlier)
+    let x0 = null, y0 = null;
+    hist.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    hist.addEventListener("touchend", (e) => {
+      if (x0 == null || e.target.closest(".chips")) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepRange(dx > 0 ? -1 : 1);
+    }, { passive: true });
+  }
   scr.querySelectorAll("[data-trend]").forEach((b) => (b.onclick = () => { ui.trend = b.dataset.trend; render(); }));
   scr.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openAlert(b.dataset.open)));
   scr.querySelectorAll("[data-fb]").forEach((b) => (b.onclick = async () => {
@@ -320,12 +338,53 @@ function overviewBody() {
     <div class="card"><h3>Your baseline</h3><div class="bar"><i class="sr" style="width:${Math.round(lam * 100)}%"></i><i class="sensor" style="width:${100 - Math.round(lam * 100)}%"></i></div>
       <div class="legend"><span>${Math.round(lam * 100)}% your answers</span><span>${100 - Math.round(lam * 100)}% your data (${nd} days)</span></div></div>`;
 }
+// Trends show one window of the history at a time: a preset length, latest first, stepped back with ‹ › or a swipe.
+const RANGES = [["14", "2 wk"], ["30", "1 mo"], ["90", "3 mo"], ["all", "All"]];
+const histKey = () => `${S.date}|${ui.range}|${ui.range === "all" ? "" : ui.rangeEnd || ""}`;
+async function loadHistory() {
+  const key = histKey();
+  if (ui.histKey === key) return;
+  ui.histKey = key;
+  const q = new URLSearchParams({ days: ui.range });
+  if (ui.rangeEnd && ui.range !== "all") q.set("end", ui.rangeEnd);
+  try {
+    const h = await api(`history?${q}`);
+    if (ui.histKey === key) { ui.hist = { ...h, key }; render(); }
+  } catch (e) { if (ui.histKey === key) { ui.histKey = ""; ui.toast = `Could not load your data: ${e.message}`; render(); setTimeout(() => { ui.toast = ""; render(); }, 2500); } }
+}
+const isoShift = (iso, days) => { const d = dt(iso); d.setDate(d.getDate() + days); return isoDay(d); };
+function stepRange(dir) {        // -1: earlier window, +1: later window
+  const h = ui.hist;
+  if (!h || ui.range === "all" || (dir < 0 ? !h.has_prev : !h.has_next)) return;
+  const end = dir < 0 ? isoShift(h.start, -1) : isoShift(h.end, Number(ui.range));
+  ui.rangeEnd = end >= S.date ? null : end;
+  render();
+}
+function rangeLabel(h) {
+  const y0 = dt(h.start).getFullYear(), y1 = dt(h.end).getFullYear();
+  return `${dShort(h.start)}${y0 !== y1 ? ` ${y0}` : ""} – ${dShort(h.end)} ${y1}`;
+}
 function trendsBody() {
   if (S.day < 0) return `<div class="empty">Trends appear after your first day of data.</div>`;
-  const s = S.trends.find((t) => t.feature === ui.trend) || S.trends[0];
-  return `<div class="chips">${S.trends.map((t) => `<button class="chip ${t.feature === s.feature ? "on" : ""}" data-trend="${t.feature}">${esc(t.label)}</button>`).join("")}</div>
-    <div class="card"><h3>${esc(s.label)}</h3>${lineChart(s, { height: 170 })}</div>
-    <div class="card"><h3>Overall change from your usual</h3>${scoreChart(S.score)}</div>`;
+  const pick = `<div class="seg range">${RANGES.map(([v, label]) => `<button class="${ui.range === v ? "on" : ""}" data-range="${v}">${label}</button>`).join("")}</div>`;
+  const h = ui.hist;
+  if (ui.histKey !== histKey()) loadHistory();
+  if (!h) return `${pick}<div class="empty">Loading…</div>`;
+  const s = h.trends.find((t) => t.feature === ui.trend) || h.trends[0], m = s.summary;
+  const opt = { from: h.start, to: h.end, binDays: h.bin_days };
+  const nav = `<div class="rangenav"><button data-step="-1" ${h.has_prev && ui.range !== "all" ? "" : "disabled"} aria-label="Earlier">‹</button>
+    <div><b>${esc(rangeLabel(h))}</b><span>${ui.range === "all" ? `All ${h.days} days` : h.has_next ? `${h.days} days` : `Last ${h.days} days`}</span></div>
+    <button data-step="1" ${h.has_next && ui.range !== "all" ? "" : "disabled"} aria-label="Later">›</button></div>`;
+  const rows = [["Average", fmt(s.kind, m.avg)], ["Your usual", fmt(s.kind, m.usual)],
+    ["Days outside your usual", m.days_data ? `${m.days_out} of ${m.days_data}` : "No data"]];
+  if (m.days_data < m.days) rows.push(["Days without watch data", `${m.days - m.days_data}`]);
+  const n = h.score.alerts.length;
+  return `${pick}${nav}<div class="hist ${h.key !== histKey() ? "loading" : ""}" id="hist">
+    <div class="chips">${h.trends.map((t) => `<button class="chip ${t.feature === s.feature ? "on" : ""}" data-trend="${t.feature}">${esc(t.label)}</button>`).join("")}</div>
+    <div class="card"><h3>${esc(s.label)}</h3>${lineChart(s, { height: 170, ...opt })}
+      <div class="sum">${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${esc(v)}</b></div>`).join("")}</div></div>
+    <div class="card"><h3>Overall change from your usual</h3>${scoreChart(h.score, opt)}
+      <div class="sum"><div class="kv"><span>Messages from Ally</span><b>${n || "None"}</b></div></div></div></div>`;
 }
 
 // Notes: one note per day, as a calendar or a list.
@@ -421,6 +480,7 @@ async function advance(spec) {
 }
 async function resetApp() {
   S = await api("reset", {}); ui.stage = "welcome"; ui.step = 0; ui.answers = {}; ui.confirmReset = false; ui.tab = "home"; ui.openAlert = null; ui.noteDay = null; ui.calMonth = null; ui.drafts = {};
+  ui.rangeEnd = null; ui.hist = null; ui.histKey = "";
   events.length = 0; log("App reset"); render();
 }
 

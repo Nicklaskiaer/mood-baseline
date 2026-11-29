@@ -48,7 +48,7 @@ TODAY_FEATURES = ["sleep_duration", "sleep_onset", "wake_time", "steps", "distan
 TREND_FEATURES = ["sleep_duration", "sleep_onset", "wake_time", "steps", "distance"]
 SECTIONS = {"A": "Your usual routine", "B": "Early signs", "C": "Context", "D": "About you",
             "E": "How we tell you"}
-TREND_DAYS = 28
+MAX_POINTS = 120              # longer windows are averaged into bins so a phone-width chart stays readable
 ALERT_HOURS = "20:00"
 ALWAYS_ASK = "follow_up"      # the app always asks whether a change matches; the question is not shown
 NOTE_MAX = 2000
@@ -257,21 +257,69 @@ class Engine:
                 return "yes" if f["confirmed"] else "no"
         return None
 
+    def _tau(self, feature: str) -> float:
+        return min(self.res.sensitivities[st][feature].tau for st in STATES)
+
+    @staticmethod
+    def _point(rows: pd.DataFrame, feature: str, tau: float) -> dict:
+        """One chart point: a single day, or the average of a bin of days (`out` if any day in it was)."""
+        mean = lambda col: _num(rows[col].mean())  # noqa: E731 (NaN-skipping; an all-NaN bin is None)
+        mu, sd = mean(f"mu_{feature}"), mean(f"sd_{feature}")
+        out = rows[f"exceed_mania_{feature}"].astype(bool) | rows[f"exceed_depression_{feature}"].astype(bool)
+        return {"date": rows.index[0].date().isoformat(), "x": mean(f"x_{feature}"), "mu": mu,
+                "lo": None if mu is None or sd is None else mu - tau * sd,
+                "hi": None if mu is None or sd is None else mu + tau * sd,
+                "out": bool(out.any())}
+
     def _series(self, feature: str, end: int, days: int, tau: float | None = None) -> dict:
-        s = self.res.scored
-        lo = max(0, end - days + 1)
-        rows = s.iloc[lo:end + 1]
-        if tau is None:
-            taus = [self.res.sensitivities[st][feature].tau for st in STATES]
-            tau = min(taus)
-        pts = []
-        for ts, r in rows.iterrows():
-            mu, sd = _num(r[f"mu_{feature}"]), _num(r[f"sd_{feature}"])
-            pts.append({"date": ts.date().isoformat(), "x": _num(r[f"x_{feature}"]), "mu": mu,
-                        "lo": None if mu is None or sd is None else mu - tau * sd,
-                        "hi": None if mu is None or sd is None else mu + tau * sd,
-                        "out": bool(r[f"exceed_mania_{feature}"] or r[f"exceed_depression_{feature}"])})
+        rows = self.res.scored.iloc[max(0, end - days + 1):end + 1]
+        tau = self._tau(feature) if tau is None else tau
+        pts = [self._point(rows.iloc[i:i + 1], feature, tau) for i in range(len(rows))]
         return {"feature": feature, "label": LABELS[feature], "kind": KINDS[feature], "points": pts}
+
+    def history(self, end: str | None = None, days: int | None = None) -> dict:
+        """The My data charts for one window: `days` days ending on `end` (default today; no days = all).
+
+        The window never runs past today or before the first day; the earliest window is kept full length.
+        Long windows are averaged into equal bins aligned to the window's last day.
+        """
+        with self.lock:
+            if not self.session or self.session["day"] < 0:
+                raise ValueError("no data yet")
+            today = self.session["day"]
+            hi = today
+            if end:
+                hi = int(self.df.index.searchsorted(pd.Timestamp(date.fromisoformat(end)), side="right")) - 1
+                hi = max(0, min(hi, today))
+            span = today + 1 if not days else max(1, int(days))
+            lo = max(0, hi - span + 1)
+            if lo == 0:
+                hi = min(today, span - 1)
+            rows = self.res.scored.iloc[lo:hi + 1]
+            step = max(1, math.ceil(len(rows) / MAX_POINTS))
+            cuts = list(range(len(rows), 0, -step))[::-1]
+            bins = [rows.iloc[max(0, c - step):c] for c in cuts]
+            first, last = rows.index[0].date(), rows.index[-1].date()
+            alert_days = sorted(a.date.isoformat() for a in self.alerts if first <= a.date <= last)
+            trends = []
+            for f in TREND_FEATURES:
+                tau = self._tau(f)
+                x = rows[f"x_{f}"]
+                out = rows[f"exceed_mania_{f}"].astype(bool) | rows[f"exceed_depression_{f}"].astype(bool)
+                trends.append({"feature": f, "label": LABELS[f], "kind": KINDS[f],
+                               "points": [self._point(b, f, tau) for b in bins],
+                               "summary": {"avg": _num(x.mean()), "usual": _num(rows[f"mu_{f}"].mean()),
+                                           "days_out": int((out & x.notna()).sum()),
+                                           "days_data": int(x.notna().sum()), "days": len(rows)}})
+            d = rows[["D_mania_smooth", "D_depression_smooth"]].max(axis=1)
+            score = []
+            for b in bins:
+                b0, b1 = b.index[0].date().isoformat(), b.index[-1].date().isoformat()
+                score.append({"date": b0, "d": _num(d.loc[b.index].max()),
+                              "alert": any(b0 <= a <= b1 for a in alert_days)})
+            return {"start": first.isoformat(), "end": last.isoformat(), "days": len(rows), "bin_days": step,
+                    "has_prev": lo > 0, "has_next": hi < today, "trends": trends,
+                    "score": {"threshold": self.cfg.alerts.threshold, "points": score, "alerts": alert_days}}
 
     def _alert_json(self, a) -> dict:
         state = "mania" if a.pattern == "mania_like" else "depression"
@@ -348,12 +396,6 @@ class Engine:
                                   "z": _num(r[f"z_{f}"]),
                                   "out": bool(r[f"exceed_mania_{f}"] or r[f"exceed_depression_{f}"])})
                 out["cards"] = cards
-                out["trends"] = [self._series(f, day, TREND_DAYS) for f in TREND_FEATURES]
-                sc = self.res.scored.iloc[max(0, day - TREND_DAYS + 1):day + 1]
-                d = sc[["D_mania_smooth", "D_depression_smooth"]].max(axis=1)
-                out["score"] = {"threshold": self.cfg.alerts.threshold,
-                                "points": [{"date": ts.date().isoformat(), "d": _num(v)} for ts, v in d.items()],
-                                "alerts": [a["date"] for a in alerts if a["date"] >= sc.index[0].date().isoformat()]}
                 out["synced"] = {"wear_hours": _num(self.df.iloc[day]["wear_hours"]),
                                  "sleep_ok": bool(self.df.iloc[day]["valid_sleep"])}
         return out

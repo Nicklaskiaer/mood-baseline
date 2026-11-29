@@ -209,3 +209,13 @@ textarea.inp { min-height: 130px; resize: none; }
 .today .mk.m-note { background: var(--aqua); }
 .key .mk { width: 8px; height: 8px; border-radius: 50%; }
 #noteTxt { min-height: 200px; margin: 0; border-radius: var(--radius); background: var(--card-solid); line-height: 1.5; }
+
+/* My data: period picker */
+.seg.range { margin-bottom: 10px; }
+.rangenav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
+.rangenav > div { flex: 1; min-width: 0; text-align: center; line-height: 1.25; }
+.rangenav b { display: block; font-size: 15px; } .rangenav span { color: var(--muted); font-size: 12.5px; }
+.rangenav button { flex: none; border: 0; background: rgba(255,255,255,.6); border-radius: 50%; font-size: 20px; line-height: 1; color: var(--deep); width: 38px; height: 38px; cursor: pointer; }
+.rangenav button:disabled { color: var(--line); background: none; cursor: default; }
+.hist { transition: opacity .15s; touch-action: pan-y; } .hist.loading { opacity: .55; }
+.sum { margin-top: 10px; border-top: 1px solid var(--line); } .sum .kv { font-size: 14px; }

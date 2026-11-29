@@ -15,7 +15,7 @@ import threading
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from engine import APP_DIR, Engine, Shared
 
@@ -70,13 +70,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
         try:
             if path == "/api/state":
                 return self._json(self.engine.state())
             if path == "/api/questions":
                 e = self.engine
                 return self._json({"questions": e.questions(), "personas": e.personas()})
+            if path == "/api/history":
+                q = {k: v[0] for k, v in parse_qs(url.query).items()}
+                days = q.get("days", "all")
+                return self._json(self.engine.history(q.get("end"), None if days == "all" else int(days)))
         except ValueError as err:
             return self._json({"error": str(err)}, 400)
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
