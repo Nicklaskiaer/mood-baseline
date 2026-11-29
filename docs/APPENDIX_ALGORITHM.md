@@ -285,8 +285,9 @@ Output: daily scores D[t, S] and alerts
 18      if user confirms an alert: mark its days as an episode (v_d = 0.2), update w via w(m)
 ```
 
-The implementation is in `src/pipeline/baseline.py` (steps 4–9), `deviation.py` (steps 2 and
-10–12), `alerts.py` (steps 13–17) and `replay.py` (step 18).
+The implementation is in `src/pipeline/baseline.py` (steps 4–8), `deviation.py` (steps 2, 9
+and 10–12), `alerts.py` (steps 13–17) and `replay.py` (step 18). A LaTeX version of this
+appendix is in `docs/appendix/appendix_algorithm.tex` (standalone: `appendix_standalone.tex`).
 
 ### A.2.8 Parameters and why they were chosen
 

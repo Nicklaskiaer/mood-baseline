@@ -1,0 +1,20 @@
+% Compiles the algorithm appendix on its own (e.g. on Overleaf, or: latexmk -pdf appendix_standalone.tex
+% from docs/appendix/). In a report, copy the preamble packages and \input{appendix_algorithm} after \appendix.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\appendixfigdir}{figures/}
+
+\begin{document}
+\appendix
+\input{appendix_algorithm}
+\end{document}
