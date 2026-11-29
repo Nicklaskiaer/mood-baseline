@@ -61,6 +61,25 @@ function xLabels(from, to, W, R, L, H) {
   const long = (dt(to) - dt(from)) / 864e5 >= 180, f = (iso) => (long ? `${MONTH[dt(iso).getMonth()]} ${dt(iso).getFullYear()}` : dShort(iso));
   return `<text x="${L}" y="${H - 5}">${esc(f(from))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(f(to))}</text>`;
 }
+// The data line: solid between neighbouring days, a faint line across days without data, so a sparse
+// window still shows its trend instead of a few loose dots. Returns the svg and whether a gap was bridged.
+function trace(pts, val, X, Y) {
+  const obs = pts.map((p, i) => (val(p) == null ? null : i)).filter((i) => i != null);
+  let solid = "", faint = "", run = [];
+  const flush = () => { if (run.length > 1) solid += `<polyline points="${run.join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>`; run = []; };
+  obs.forEach((i, k) => {
+    const prev = obs[k - 1];
+    if (prev != null && i - prev > 1) {
+      flush();
+      faint += `<line x1="${X(prev)}" y1="${Y(val(pts[prev]))}" x2="${X(i)}" y2="${Y(val(pts[i]))}" stroke="var(--accent)" stroke-width="1.4" opacity=".35"/>`;
+    }
+    run.push(`${X(i)},${Y(val(pts[i]))}`);
+  });
+  flush();
+  const lonely = new Set(obs.filter((i, k) => obs[k - 1] !== i - 1 && obs[k + 1] !== i + 1));
+  return { svg: faint + solid, gaps: !!faint, lonely };
+}
+const gapKey = `<span><i style="background:var(--accent);opacity:.35;height:2px;border-radius:0"></i>Days without data</span>`;
 function lineChart(series, { height = 130, from, to, binDays = 1 } = {}) {
   const W = 330, H = height, L = 40, R = 8, T = 8, B = 20;
   const pts = series.points;
@@ -75,30 +94,27 @@ function lineChart(series, { height = 130, from, to, binDays = 1 } = {}) {
   if (up.length > 1) band = `<polygon points="${up.concat(dn).join(" ")}" fill="var(--band)" opacity=".75"/>`;
   const mu = pts.map((p, i) => (p.mu == null ? null : [X(i), Y(p.mu)])).filter(Boolean);
   const muLine = mu.length > 1 ? `<polyline points="${mu.map((m) => m.join(",")).join(" ")}" fill="none" stroke="var(--mu)" stroke-width="1.2" stroke-dasharray="3 3"/>` : "";
-  let path = "", seg = [];
-  const flush = () => { if (seg.length > 1) path += `<polyline points="${seg.join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>`; seg = []; };
-  pts.forEach((p, i) => { if (p.x == null) flush(); else seg.push(`${X(i)},${Y(p.x)}`); }); flush();
-  const dense = pts.length > 60;          // long windows: only the points outside the usual range get a dot
-  const dots = pts.map((p, i) => (p.x == null || (dense && !p.out) ? "" :
+  const line = trace(pts, (p) => p.x, X, Y);
+  const dense = pts.length > 60;          // long windows: dots only outside the usual range or on a day with no neighbour
+  const dots = pts.map((p, i) => (p.x == null || (dense && !p.out && !line.lonely.has(i)) ? "" :
     `<circle cx="${X(i)}" cy="${Y(p.x)}" r="${p.out ? 4 : 2.2}" fill="${p.out ? "var(--out)" : "var(--accent)"}" stroke="#fff" stroke-width="${p.out ? 1.5 : 0}"/>`)).join("");
   const yl = [hi - padv, lo + padv].map((v) => `<text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${esc(fmt(series.kind, v))}</text>`).join("");
   const xl = xLabels(from || pts[0].date, to || pts[pts.length - 1].date, W, R, L, H);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.label)} over time">${band}${muLine}${path}${dots}${yl}${xl}</svg>
-    <div class="key"><span><i style="background:var(--band)"></i>Usual range</span><span><i style="background:var(--out);border-radius:50%"></i>${binDays > 1 ? "Some days outside it" : "Outside it"}</span>${binDays > 1 ? `<span>Each point averages ${binDays} days</span>` : ""}</div>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.label)} over time">${band}${muLine}${line.svg}${dots}${yl}${xl}</svg>
+    <div class="key"><span><i style="background:var(--band)"></i>Usual range</span><span><i style="background:var(--out);border-radius:50%"></i>${binDays > 1 ? "Some days outside it" : "Outside it"}</span>${line.gaps ? gapKey : ""}${binDays > 1 ? `<span>Each point averages ${binDays} days</span>` : ""}</div>`;
 }
 function scoreChart(sc, { from, to } = {}) {
   const W = 330, H = 110, L = 28, R = 8, T = 8, B = 20, pts = sc.points;
   const max = Math.max(sc.threshold * 1.6, ...pts.map((p) => p.d ?? 0)) || 1;
   const X = (i) => L + (i * (W - L - R)) / Math.max(1, pts.length - 1), Y = (v) => T + (1 - v / max) * (H - T - B);
-  let path = "", seg = [];
-  const flush = () => { if (seg.length > 1) path += `<polyline points="${seg.join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2"/>`; seg = []; };
-  pts.forEach((p, i) => (p.d == null ? flush() : seg.push(`${X(i)},${Y(p.d)}`))); flush();
+  const line = trace(pts, (p) => p.d, X, Y), path = line.svg;
+  const dots = [...line.lonely].map((i) => `<circle cx="${X(i)}" cy="${Y(pts[i].d)}" r="2" fill="var(--accent)"/>`).join("");
   const marks = pts.map((p, i) => (p.alert ? `<line x1="${X(i)}" x2="${X(i)}" y1="${T}" y2="${H - B}" stroke="var(--out)" stroke-width="2" opacity=".7"/>` : "")).join("");
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Overall change from your usual">
     <line x1="${L}" x2="${W - R}" y1="${Y(sc.threshold)}" y2="${Y(sc.threshold)}" stroke="var(--out)" stroke-dasharray="4 3" stroke-width="1"/>
-    <text x="${L - 4}" y="${Y(sc.threshold) + 3}" text-anchor="end">alert</text>${marks}${path}
+    <text x="${L - 4}" y="${Y(sc.threshold) + 3}" text-anchor="end">alert</text>${marks}${path}${dots}
     ${xLabels(from || pts[0].date, to || pts[pts.length - 1].date, W, R, L, H)}</svg>
-    <div class="key"><span><i style="background:var(--out)"></i>Message sent</span></div>`;
+    <div class="key"><span><i style="background:var(--out)"></i>Message sent</span>${line.gaps ? gapKey : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- icons
