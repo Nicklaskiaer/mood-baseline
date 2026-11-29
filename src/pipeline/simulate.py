@@ -35,8 +35,10 @@ def intensity(day: int, ramp_days: int) -> float:
 
 
 def inject(df: pd.DataFrame, kind: str, start: date, duration: int, sim: SimulationConfig,
-           fcfg: FeatureConfig, tagged: bool = False) -> tuple[pd.DataFrame, Injected]:
-    """Return a modified copy of df and the ground truth for one event."""
+           fcfg: FeatureConfig, tagged: bool = False, scale: float = 1.0) -> tuple[pd.DataFrame, Injected]:
+    """Return a modified copy of df and the ground truth for one event.
+
+    `scale` multiplies the size of every change (dose-response): 1 = the configured event."""
     spec = sim.events[kind]
     out = df.copy()
     if "tags" not in out.columns:
@@ -45,7 +47,7 @@ def inject(df: pd.DataFrame, kind: str, start: date, duration: int, sim: Simulat
         day = pd.Timestamp(start + timedelta(days=d))
         if day not in out.index:
             break
-        k = intensity(d, spec.ramp_days)
+        k = scale * intensity(d, spec.ramp_days)
         for feature, ch in spec.changes.items():
             if not out.at[day, f"valid_{FEATURE_GROUPS[feature]}"]:
                 continue

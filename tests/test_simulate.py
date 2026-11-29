@@ -69,6 +69,7 @@ def test_shift_past_a_data_gap(cfg, bank, pop):
 
 
 def test_detection_and_background_flags(cfg, bank, pop):
+    cfg = cfg.model_copy(update={"simulation": cfg.simulation.model_copy(update={"repeats": 3})})   # fast
     onb = sleep_sensitive_onb()
     df = neutral_features(onb, cfg, bank, pop, n_days=90)
     c = Ctx("t", onb, bank, cfg, pop, df)
@@ -88,3 +89,55 @@ def test_false_alarm_stats_and_calibration(cfg, bank, pop):
     chosen, table = calibrate([Ctx("t", onb, bank, cfg, pop, df)], cfg)
     assert chosen == min(cfg.simulation.calibration_grid)        # flat data: lowest threshold already passes
     assert set(table["threshold"]) == set(cfg.simulation.calibration_grid)
+
+
+# ---------------------------------------------------------------- dose-response scale
+
+def scaled(cfg, bank, pop, kind, scale, n_days=30, tagged=False):
+    df = neutral_features(sleep_sensitive_onb(), cfg, bank, pop, n_days=n_days)
+    start = df.index[10].date()
+    mod, _ = inject(df, kind, start, 8, cfg.simulation, cfg.features, tagged=tagged, scale=scale)
+    return df, mod
+
+
+def test_scale_one_is_the_default(cfg, bank, pop):
+    df = neutral_features(sleep_sensitive_onb(), cfg, bank, pop, n_days=30)
+    start = df.index[10].date()
+    for kind in ("mania", "depression", "travel"):
+        a, ta = inject(df, kind, start, 8, cfg.simulation, cfg.features, tagged=True)
+        b, tb = inject(df, kind, start, 8, cfg.simulation, cfg.features, tagged=True, scale=1.0)
+        pd.testing.assert_frame_equal(a, b)
+        assert ta == tb
+
+
+def test_additive_changes_scale_linearly(cfg, bank, pop):
+    add = cfg.simulation.events["mania"].changes["sleep_duration"].add
+    deltas = {}
+    for scale in (0.5, 1.0, 2.0):
+        df, mod = scaled(cfg, bank, pop, "mania", scale)
+        deltas[scale] = (mod["sleep_duration"] - df["sleep_duration"]).iloc[10:18]
+        assert deltas[scale].iloc[3] == pytest.approx(scale * add)            # past the 2-day ramp
+    assert deltas[2.0].to_numpy() == pytest.approx(4 * deltas[0.5].to_numpy())
+    assert deltas[1.0].to_numpy() == pytest.approx(2 * deltas[0.5].to_numpy())
+
+
+def test_multiplicative_changes_follow_the_documented_mapping(cfg, bank, pop):
+    f = cfg.simulation.events["mania"].changes["steps"].mul                    # 1.4
+    for scale in (0.5, 1.0, 2.0):
+        df, mod = scaled(cfg, bank, pop, "mania", scale)
+        assert (mod["steps"].iloc[13] / df["steps"].iloc[13]) == pytest.approx(1 + scale * (f - 1))
+    # The ramp multiplies the scale too: day 1 of 3 at scale 2 is 2/3 of the full change x 2.
+    df, mod = scaled(cfg, bank, pop, "mania", 2.0)
+    assert (mod["steps"].iloc[10] / df["steps"].iloc[10]) == pytest.approx(1 + 2 * (f - 1) / 3)
+
+
+def test_scaled_changes_are_floored_at_zero(cfg, bank, pop):
+    g = cfg.simulation.events["depression"].changes["steps"].mul               # 0.5
+    df, mod = scaled(cfg, bank, pop, "depression", 3.0, n_days=40)
+    assert 1 + 3 * (g - 1) < 0                                                 # factor would be negative
+    assert mod["steps"].iloc[14] == 0 and (mod["steps"] >= 0).all()
+    df, mod = scaled(cfg, bank, pop, "mania", 10.0)
+    assert (mod["sleep_duration"] >= 0).all() and mod["sleep_duration"].iloc[14] == 0   # 7 h - 20 h
+    df, mod = scaled(cfg, bank, pop, "depression", 0.0)
+    for col in ("sleep_duration", "sleep_onset", "wake_time", "steps", "distance"):
+        pd.testing.assert_series_equal(mod[col], df[col])                      # scale 0: nothing changes

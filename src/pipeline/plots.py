@@ -246,6 +246,8 @@ def plot_ablation(summary: pd.DataFrame, settings: list[str], path: Path) -> Pat
                 pos = [start_days.index(x) + dodge for x in d["start_day"]]
                 ax.plot(pos, d["detection_rate"], color=color, linewidth=1.5, marker=marker, markersize=5,
                         label=setting)
+                if "det_lo" in d:       # Wilson interval
+                    ax.vlines(pos, d["det_lo"], d["det_hi"], color=color, linewidth=0.8, alpha=0.6)
             means = (summary.groupby(["start_day", "kind"])["actual_start_day"].mean()
                      if "actual_start_day" in summary else pd.Series(dtype=float))
 
@@ -268,6 +270,74 @@ def plot_ablation(summary: pd.DataFrame, settings: list[str], path: Path) -> Pat
     handles, labels = axes[0][0].get_legend_handles_labels()
     fig.legend(handles, labels, fontsize=7, frameon=False, loc="lower center", ncol=len(settings))
     fig.suptitle("Detection rate by baseline type and episode start", x=0.01, ha="left", fontsize=10, color=TEXT)
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def plot_operating_curve(curve: pd.DataFrame, settings: list[str], threshold: float, path: Path) -> Path:
+    """Detection rate against false alerts per 30 observed days as the alert threshold moves.
+    One panel per persona, one line per setting; the marked point is the calibrated threshold."""
+    personas = list(dict.fromkeys(curve["persona"]))
+    fig, axes = plt.subplots(1, len(personas), figsize=(11, 3.6), sharey=True,
+                             facecolor=SURFACE, squeeze=False)
+    for ax, persona in zip(axes[0], personas):
+        for color, marker, setting in zip(CATEGORICAL, "osD^", settings):
+            d = curve[(curve["persona"] == persona) & (curve["setting"] == setting)].sort_values("threshold")
+            ax.plot(d["false_alerts_per30"], d["detection_rate"], color=color, linewidth=1.5, marker=marker,
+                    markersize=3, label=setting)
+            at = d[d["threshold"] == threshold]
+            ax.scatter(at["false_alerts_per30"], at["detection_rate"], s=70, facecolors="none", edgecolors=color,
+                       linewidths=1.5, zorder=3)
+        ax.set_title(persona, loc="left", fontsize=8, color=TEXT)
+        ax.set_ylim(-0.05, 1.05)
+        ax.set_xlabel("False alerts per 30 observed days (unmodified data)", fontsize=8, color=TEXT_2)
+        _style(ax)
+    axes[0][0].set_ylabel("Detection rate (all injected episodes)", fontsize=8, color=TEXT_2)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, fontsize=7, frameon=False, loc="lower center", ncol=len(settings))
+    fig.suptitle(f"Detection against false alerts across alert thresholds (ring = calibrated threshold {threshold})",
+                 x=0.01, ha="left", fontsize=10, color=TEXT)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def plot_dose_response(dose: pd.DataFrame, path: Path) -> Path:
+    """Detection rate against the scale of the injected change: rows = episode type, columns =
+    persona, lines = episode start day, bars = Wilson interval."""
+    personas = list(dict.fromkeys(dose["persona"]))
+    kinds = list(dict.fromkeys(dose["kind"]))
+    start_days = sorted(dose["start_day"].unique())
+    fig, axes = plt.subplots(len(kinds), len(personas), figsize=(11, 5.2), sharex=True, sharey=True,
+                             facecolor=SURFACE, squeeze=False)
+    for i, kind in enumerate(kinds):
+        for j, persona in enumerate(personas):
+            ax = axes[i][j]
+            for k, (color, marker, day) in enumerate(zip(CATEGORICAL, "osD^", start_days)):
+                d = dose[(dose["persona"] == persona) & (dose["kind"] == kind)
+                         & (dose["start_day"] == day)].sort_values("scale")
+                x = d["scale"] + (k - (len(start_days) - 1) / 2) * 0.03   # dodge equal values
+                ax.plot(x, d["detection_rate"], color=color, linewidth=1.5, marker=marker, markersize=5,
+                        label=f"starts day {day}")
+                ax.vlines(x, d["det_lo"], d["det_hi"], color=color, linewidth=0.8, alpha=0.6)
+            ax.axvline(1.0, color=TEXT_2, linewidth=0.8, linestyle=(0, (3, 3)))
+            ax.set_title(f"{persona} · {kind}-like episode", loc="left", fontsize=8, color=TEXT)
+            ax.set_ylim(-0.05, 1.05)
+            ax.set_xticks(sorted(dose["scale"].unique()))
+            _style(ax)
+            if j == 0:
+                ax.set_ylabel("Detection rate", fontsize=8, color=TEXT_2)
+            if i == len(kinds) - 1:
+                ax.set_xlabel("Size of the injected change (1 = brief)", fontsize=8, color=TEXT_2)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, fontsize=7, frameon=False, loc="lower center", ncol=len(start_days))
+    fig.suptitle("Detection rate by size of the injected change (blended baseline)", x=0.01, ha="left",
+                 fontsize=10, color=TEXT)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)

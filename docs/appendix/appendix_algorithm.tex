@@ -1,0 +1,1029 @@
+% Appendix: the personal-baseline deviation algorithm.
+% LaTeX version of docs/APPENDIX_ALGORITHM.md (same content and numbers).
+%
+% Use inside a report, after \appendix:
+%   \newcommand{\appendixfigdir}{docs/appendix/figures/}   % path to the figures, with trailing /
+%   \input{docs/appendix/appendix_algorithm}
+% Preamble packages needed: amsmath, amssymb, graphicx, booktabs, tikz (+ \usetikzlibrary{positioning}),
+% algorithm, algpseudocode. On its own: compile docs/appendix/appendix_standalone.tex.
+% For a report class with chapters, change \section to \chapter one level up throughout.
+
+\providecommand{\appendixfigdir}{figures/}
+% Figures A.1 and A.3 plot one person's day-by-day data and are not in the repository
+% (python -m pipeline evaluate writes them to outputs/figures/). A placeholder is shown if missing.
+\providecommand{\appendixfigure}[2]{%
+  \IfFileExists{\appendixfigdir #1}%
+    {\includegraphics[width=#2]{\appendixfigdir #1}}%
+    {\fbox{\parbox{0.9\textwidth}{\centering\small Figure file \texttt{\detokenize{#1}} not found.
+      Run \texttt{python -m pipeline evaluate} and copy it from \texttt{outputs/figures/}.}}}}
+
+\section{The personal-baseline deviation algorithm}
+\label{app:algorithm}
+
+This appendix documents the algorithm behind the Mood Baseline prototype and the evidence for
+its design. Section~\ref{app:overview} gives an overview, Section~\ref{app:alg} describes the
+algorithm step by step with pseudocode and parameters, Section~\ref{app:method} the evaluation
+method, Section~\ref{app:results} the results, Section~\ref{app:design} tests of individual
+design choices, Section~\ref{app:limits} the limitations and Section~\ref{app:repro} how to
+reproduce every number.
+
+The system is \textbf{not a diagnostic tool}. It describes sustained changes from a person's
+own baseline and never names a mood state to the user. None of the numbers below are clinical
+performance. They come from one person's real wearable data, combined with synthetic onboarding
+answers and injected (simulated) episodes. They show that the method separates clearly normal
+data from clearly deviating data. They do not show how well it would work for patients. All
+numbers were regenerated on 2026-11-29 from the code and configuration in the repository
+(\texttt{config/pipeline.yaml}, seed 42).
+
+% ======================================================================================
+\subsection{Overview}
+\label{app:overview}
+
+The algorithm learns one person's \textbf{personal baseline} for a set of daily behaviour
+features (sleep, activity, phone mobility). It then flags \textbf{sustained} deviations from
+that baseline in the direction the person expects for a high (mania-like) or low
+(depression-like) period. Its central design problem is the \textbf{cold start}: on the day a
+person signs up there is no sensor history, so every decision on day 0 rests on an onboarding
+questionnaire alone. Sensor data then takes over gradually (Figure~\ref{fig:pipeline}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 8mm,
+  box/.style={draw, rounded corners, align=center, font=\small, minimum width=52mm, inner sep=4pt},
+  side/.style={draw, dashed, rounded corners, align=center, font=\small, inner sep=4pt},
+  arr/.style={->, >=stealth}]
+  \node[box] (feat) {\textbf{Daily features} $x_{f,t}$ + validity flags\\(wearable and phone)};
+  \node[box, below=of feat] (base) {\textbf{Baseline} $\mu_f$, $\sigma_{\mathrm{eff},f}$\\self-report blended with sensor via $\lambda_f$\\(separate weekday / weekend)};
+  \node[box, below=of base] (dev) {\textbf{Deviation} $z_{f,t}$, bands $\tau_f$,\\daily scores $D_t^M$, $D_t^D$};
+  \node[box, below=of dev] (alert) {\textbf{Alert rule}\\EWMA + ``$k$ of the last $n$ days'' + cooldown};
+  \node[box, below=of alert] (msg) {\textbf{Message} (no state names)};
+  \node[side, left=of base] (onb) {\textbf{Onboarding answers}\\structured + free text\\(local NLI model)\\[2pt] priors $SR_f$, $SR_{\sigma,f}$\\sensitivities $w_f$, $s_f$};
+  \node[side, right=of dev] (fb) {\textbf{User feedback}\\confirmed episodes\\update $w_f$};
+  \draw[arr] (feat) -- (base);
+  \draw[arr] (base) -- (dev);
+  \draw[arr] (dev) -- (alert);
+  \draw[arr] (alert) -- (msg);
+  \draw[arr] (onb) -- (base);
+  \draw[arr] (onb) |- (dev);
+  \draw[arr] (msg) -| (fb);
+  \draw[arr] (fb) -- (dev);
+\end{tikzpicture}
+\caption{Pipeline overview. Two states are scored in parallel, $S \in \{M, D\}$ (mania-like,
+depression-like).}
+\label{fig:pipeline}
+\end{figure}
+
+There are 11 daily features. Nine of them enter the score (Table~\ref{tab:features}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Daily features.}
+\label{tab:features}
+\begin{tabular}{@{}lp{0.52\textwidth}p{0.22\textwidth}@{}}
+\toprule
+Group & Feature & Unit \\
+\midrule
+Sleep (watch) & \texttt{sleep\_duration}, \texttt{sleep\_onset}, \texttt{wake\_time} & h, min, min \\
+ & \texttt{night\_awakenings}, \texttt{sleep\_variability} (7-day SD of onset) & count, min \\
+Activity (watch) & \texttt{steps}, \texttt{activity\_timing} (step-weighted mean hour) & steps, h \\
+ & \texttt{activity\_variability} (7-day SD of steps) & steps \\
+Mobility (phone) & \texttt{distance} & km \\
+Adherence (watch) & \texttt{watch\_wear\_hours}, \texttt{watch\_worn\_at\_night} & computed, \textbf{not scored} (\ref{app:wear}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Notation.}
+\label{tab:notation}
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$x_{f,t}$ & value of feature $f$ on day $t$ (missing if the day is not valid for $f$'s group) \\
+$SR_f$, $SR_{\sigma,f}$ & self-reported typical value and spread (or population fallback) \\
+$\bar x_f$, $s_f$ & robust sensor location (weighted median) and spread ($1.4826 \times$ weighted MAD) \\
+$v_d$, $n_\mathrm{eff}$ & weight of day $d$ in the baseline, and $n_\mathrm{eff} = \sum_{d<t} v_d$ \\
+$k_f$ & how many days of data the self-report is worth \\
+$\lambda_f$ & self-report share of the baseline \\
+$w_f^S$, $s_f^S$, $\tau_f^S$ & sensitivity weight, expected direction ($\pm 1$) and tolerance band of $f$ for state $S$ \\
+$D_t^S$ & daily deviation score for state $S$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ======================================================================================
+\subsection{The algorithm}
+\label{app:alg}
+
+\subsubsection{Daily features and validity}
+
+Raw records (heart rate, steps, sleep stages, phone distance) are turned into one row per day.
+Each feature group carries a validity flag, and a day only counts for a feature when its group
+is valid:
+\begin{itemize}
+  \item \textbf{Wear} is detected from heart-rate samples; samples at most 10\,min apart count as
+    continuous wear.
+  \item \textbf{Activity day}: at least 10\,h of wear and at least one watch step record.
+  \item \textbf{Valid night}: at least 4\,h of wear between 22:00 and 10:00 and one sleep
+    session of at least 3\,h. Sleep segments less than 90\,min apart are merged into one
+    session. A night belongs to the day it ends on.
+  \item \textbf{Phone distance} is only valid if the phone logged at least 100 steps that day.
+  \item \textbf{Weekend}: Saturdays and Sundays are weekend days; for sleep, the nights ending
+    on them. Weekdays and weekends get separate baselines.
+\end{itemize}
+Missing data is never filled in. A missing feature adds nothing to the score that day.
+
+\subsubsection{Onboarding: priors and sensitivities}
+
+The questionnaire has 25 items. Each item has one role: (A) baseline prior, (B) sensitivity,
+(C) data quality and context, (D) population prior or (E) notification preferences. Items are
+structured (S), structured with a free-text follow-up (S+F), conversational (C), or
+conversational with a follow-up (C+F).
+
+\textbf{Structured answers} map directly to values through \texttt{config/questions.yaml}. For
+example, ``typical bedtime 01:00'' gives $SR_\mathrm{onset} = 420$\,min after 18:00. Their
+confidence $c$ is 1, or 0 for ``not sure''.
+
+\textbf{Free-text answers} are scored locally with a multilingual zero-shot NLI model
+(\texttt{MoritzLaurer/mDeBERTa-v3-base-mnli-xnli}; Danish and English). No answer leaves the
+machine. For each feature there is an ``up'' and a ``down'' hypothesis sentence
+(\texttt{config/hypotheses.yaml}). With $p_\uparrow$ and $p_\downarrow$ the highest entailment
+probabilities over the answer's sentences:
+\begin{equation}
+a = \max(p_\uparrow, p_\downarrow), \qquad
+s = \begin{cases} -1 & p_\downarrow > p_\uparrow \\ +1 & \text{otherwise} \end{cases}, \qquad
+c = \lvert p_\uparrow - p_\downarrow \rvert .
+\end{equation}
+
+\textbf{Sensitivity per feature and state} is a reliability- and confidence-weighted mean over
+the questions $q$ that inform the feature:
+\begin{equation}
+w_f^S = \frac{\sum_q r_q\, c_q\, a_q}{\sum_q r_q\, c_q}.
+\end{equation}
+\begin{itemize}
+  \item $r_q$ is the item reliability by type: S 1.0, S+F 0.9, C+F 0.8, C 0.7.
+  \item $c_q$ is the answer's \emph{overall} confidence. With the per-feature $c$, a clear answer
+    that never mentions a feature would fall back to the population value. With the overall
+    confidence, the silence counts as evidence that the feature is not sensitive.
+  \item If $\sum_q r_q c_q < 0.3$, the population fallback $w$ (by diagnosis) is used instead.
+  \item The direction $s_f^S$ comes from the answers when the weighted mean of
+    $p_\uparrow - p_\downarrow$ is at least 0.2 in absolute value, and from the population prior
+    otherwise.
+  \item Features the person says change \emph{first} get $w \leftarrow \min(1,\ 1.5\,w)$.
+\end{itemize}
+
+\textbf{Tolerance band.} Sensitive features get a narrow band and insensitive features a wide
+one:
+\begin{equation}
+\tau_f^S = \tau_{\max} - (\tau_{\max} - \tau_{\min})\, w_f^S, \qquad
+\tau_{\min} = 1.5,\ \tau_{\max} = 3.0 .
+\end{equation}
+
+Table~\ref{tab:sens} shows what onboarding produced for the three synthetic personas (selected
+features; all features in \texttt{docs/appendix/results/sensitivities.csv}). The persona
+\texttt{vague} falls back to population values for every feature.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Sensitivities $w$ (direction $s$) after onboarding. M = mania-like, D = depression-like.}
+\label{tab:sens}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{activity\_sensitive} & \multicolumn{2}{c}{sleep\_sensitive} & \multicolumn{2}{c}{vague} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Feature & M & D & M & D & M & D \\
+\midrule
+sleep\_duration & 0.06 ($-$) & 0.18 ($+$) & \textbf{1.00} ($-$) & \textbf{1.00} ($+$) & 0.60 ($-$) & 0.50 ($+$) \\
+sleep\_onset & 0.00 ($+$) & 0.01 ($+$) & \textbf{1.00} ($+$) & \textbf{1.00} ($+$) & 0.50 ($+$) & 0.30 ($+$) \\
+wake\_time & 0.01 ($-$) & 0.01 ($+$) & 0.19 ($-$) & \textbf{1.00} ($+$) & 0.30 ($-$) & 0.50 ($+$) \\
+steps & \textbf{1.00} ($+$) & \textbf{1.00} ($-$) & 0.44 ($+$) & 0.88 ($-$) & 0.50 ($+$) & 0.60 ($-$) \\
+distance & \textbf{1.00} ($+$) & \textbf{1.00} ($-$) & 0.34 ($-$) & 0.66 ($-$) & 0.40 ($+$) & 0.50 ($-$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Baseline: self-report blended with sensor data}
+
+For every feature and day type (weekday/weekend) the baseline is a blend of the self-report part
+and a robust sensor part. Only days \textbf{before} $t$ are used (no look-ahead):
+\begin{gather}
+\lambda_f = \begin{cases} 1 & n_\mathrm{eff} = 0 \\[2pt]
+  \max\!\left(\lambda_{\min},\ \dfrac{k_f}{k_f + n_\mathrm{eff}}\right) & \text{otherwise}
+\end{cases}, \qquad k_f = k_{\mathrm{base},f}\cdot r_q \cdot c_q, \\
+\mu_f = \lambda_f\, SR_f + (1-\lambda_f)\, \bar x_f, \qquad
+\sigma_f^2 = \lambda_f\, SR_{\sigma,f}^2 + (1-\lambda_f)\, s_f^2, \\
+\sigma_{\mathrm{eff},f}^2 = \sigma_f^2 \left(1 + \frac{1}{k_f + n_\mathrm{eff}}\right).
+\end{gather}
+\begin{itemize}
+  \item $\bar x_f$ is the weighted median of the valid past days. $s_f = 1.4826 \cdot$ weighted
+    MAD, or the weighted SD when the MAD is 0. Until 5 valid days exist, $s_f$ is replaced by
+    $SR_{\sigma,f}$.
+  \item $k_\mathrm{base}$: onset and wake 10, duration 7, sleep variability 5, all others 3.
+    Population fallbacks use $r = 0.5$, so the sensor takes over twice as fast. Low expected
+    watch wear multiplies $k$ by 1.5 (``sometimes'') or 2 (``never'').
+  \item \textbf{Day weights} $v_d = \mathrm{valid}_d \cdot \mathrm{state}_d \cdot
+    \mathrm{context}_d$. $\mathrm{state}_d = 0.2$ in the first 14 days if mood at onboarding is
+    not stable, and on confirmed-episode days. $\mathrm{context}_d = 0.3$ on days tagged as a
+    known confounder (exam, travel, illness) and 0.5 for 28 days after a recent treatment
+    change. The factors multiply.
+  \item \textbf{Weekend baseline}: $SR_f^\mathrm{weekend} = SR_f + \mathrm{gap}_f$, with
+    $\mathrm{gap}_f = (p_\uparrow - p_\downarrow)\cdot \mathrm{maxgap}_f$ from the
+    weekday/weekend answer, so an answer that is ambiguous about the direction gives no gap.
+  \item \textbf{Substances} widen $SR_\sigma$ by $\times 1.25$ for each relevant substance,
+    capped at $\times 1.5$.
+  \item $\lambda_{\min} = 0.1$ keeps the person's own account in the model, so the baseline
+    cannot slowly drift into a long low-grade episode and learn it as normal.
+  \item The $1/(k+n_\mathrm{eff})$ term widens the band while the mean itself is uncertain.
+    Without it, day-0 z-scores are overconfident.
+\end{itemize}
+On day 0, $\mu_f = SR_f$ and $\sigma_f = SR_{\sigma,f}$ exactly: the profile is pure
+self-report. Table~\ref{tab:lambda} shows how quickly the sensor takes over. Weekend baselines
+see about 2/7 of the valid days, so they move along this table about 3.5 times more slowly.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Self-report share $\lambda$ after $n$ valid days (no down-weighted days, so
+$n_\mathrm{eff} = n$).}
+\label{tab:lambda}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+Feature / source & $k$ & $n=0$ & 1 & 3 & 7 & 14 & 30 & 60 & 120 \\
+\midrule
+onset / wake (structured answer) & 10 & 1.00 & 0.91 & 0.77 & 0.59 & 0.42 & 0.25 & 0.14 & 0.10 \\
+sleep duration (structured answer) & 7 & 1.00 & 0.88 & 0.70 & 0.50 & 0.33 & 0.19 & 0.10 & 0.10 \\
+steps (S+F answer, $c = 1$) & 2.7 & 1.00 & 0.73 & 0.47 & 0.28 & 0.16 & 0.10 & 0.10 & 0.10 \\
+population fallback & 1.5 & 1.00 & 0.60 & 0.33 & 0.18 & 0.10 & 0.10 & 0.10 & 0.10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\appendixfigure{paper_band_sleep_sensitive.png}{\textwidth}
+\caption{Weekday sleep-duration baseline $\mu$ (black) for \texttt{sleep\_sensitive}, with the
+mania-like (below) and depression-like (above) band edges $\mu \mp \tau\,\sigma_\mathrm{eff}$.
+Shaded: one injected episode of each kind. The baseline starts at the reported 6.0\,h and moves
+towards the measured $\sim$5.6\,h.}
+\label{fig:band}
+\end{figure}
+
+\subsubsection{Deviation score}
+
+\begin{gather}
+z_{f,t} = \frac{x_{f,t} - \mu_f}{\sigma_{\mathrm{eff},f}}
+\quad \text{(against the weekday or weekend baseline of day } t\text{)}, \\
+D_t^S = \frac{\sum_{f} w_f^S \cdot \min\!\big(\mathrm{cap},\ \max(0,\ s_f^S z_{f,t} - \tau_f^S)\big)}{\sum_{f} w_f^S},
+\qquad \mathrm{cap} = 4 .
+\end{gather}
+\begin{itemize}
+  \item Only deviations \textbf{outside the band and in the expected direction} add to the
+    score. A deviation in the other direction adds nothing.
+  \item The denominator runs over \textbf{all enabled scored features}; a feature missing that
+    day adds 0 to the numerator. Leaving missing features out of the denominator inflated $D$
+    whenever few features were observed: in sensor-only mode, one feature over its band then
+    gave $D = 0.49$ instead of 0.17.
+  \item \textbf{Enough data today}: $D_t^S$ is computed only if the observed features carry at
+    least 30\% of the state's total weight $w$. Only sleep, activity and phone features count
+    towards this share.
+  \item The cap of 4 per feature means one data glitch cannot dominate the score.
+\end{itemize}
+
+\subsubsection{Alert rule}
+\label{app:alertrule}
+
+Each state's raw score is smoothed with an EWMA over observed days. Missing days are skipped
+and not carried forward, and the smoothing restarts after a gap of $n$ or more days. The window
+comes from the onboarding answer to ``how quickly do changes develop''
+(Table~\ref{tab:speed}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Alert windows by onset speed.}
+\label{tab:speed}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Onset speed & EWMA $\alpha$ & Persistence ($k$ of $n$) & Cooldown \\
+\midrule
+fast (hours/days) & 0.5 & 2 of the last 3 days & 7 days \\
+slow (weeks; default when unanswered) & 0.25 & 4 of the last 7 days & 14 days \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+An alert for state $S$ fires on day $t$ when all of these hold:
+\begin{enumerate}
+  \item $D_t^S$ was observed and the smoothed score is at or above the threshold
+    $\theta = 0.15$ (calibrated, Section~\ref{app:calib}).
+  \item The \textbf{raw} $D^S$ was at or above $\theta$ on at least $k$ of the last $n$ days,
+    today included. Persistence is checked on the raw score because one extreme day stays above
+    threshold for several smoothed days.
+  \item No alert for $S$ fired within the cooldown.
+  \item The day is not tagged as a known confounder (\texttt{suppress\_tagged\_days}, a group
+    decision).
+  \item No alert of the other state fired in the last $n-1$ days, the window its message
+    describes. If both states qualify on the same day, only the one with the higher smoothed
+    score fires (\texttt{one\_message\_per\_window}).
+\end{enumerate}
+Each alert records the top three features by mean contribution over the window, with their $z$,
+direction and difference from $\mu$. These become a plain-language message in the person's
+preferred tone. A forbidden-word check keeps state names out of every message.
+
+\subsubsection{Feedback}
+
+If the person confirms an alert, it becomes an episode. From the confirmation date onwards its
+days get weight 0.2 in the baseline, and the sensitivities are updated with $\hat w_f$, the
+feature's mean directional deviation over the $m$ confirmed episodes, normalised so that the
+strongest feature gets 1 ($k_w = 2$):
+\begin{equation}
+w_f(m) = \frac{k_w\, w_f^{SR} + m\, \hat w_f}{k_w + m}.
+\end{equation}
+Ordinary days never change $w$. Earlier days are not re-scored.
+
+\subsubsection{Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Daily replay for one person (no look-ahead)}
+\label{alg:replay}
+\begin{algorithmic}[1]
+\Require onboarding answers $A$; daily features $x_{t,f}$ with validity flags; configuration
+\Ensure daily scores $D_t^S$ and alerts
+\State $SR_f,\ SR_{\sigma,f},\ k_f \gets$ \Call{Priors}{$A$}
+  \Comment{population fallback if $c < 0.2$}
+\State $w_f^S,\ s_f^S,\ \tau_f^S \gets$ \Call{Sensitivities}{$A$}
+  \Comment{population fallback if $\sum r c < 0.3$}
+\For{each day $t$ after onboarding}
+  \For{each feature $f$, with day type $\delta = \mathrm{type}(t)$}
+    \State $P \gets \{(x_{d,f}, v_d) : d < t,\ \mathrm{type}(d) = \delta,\ v_d > 0\}$
+      \Comment{days before $t$ only}
+    \State $n_\mathrm{eff} \gets \sum_{P} v_d$;\quad
+      $\bar x \gets$ \Call{WeightedMedian}{$P$};\quad $s \gets 1.4826\cdot$\Call{WeightedMAD}{$P$}
+    \State $\lambda \gets 1$ \textbf{if} $n_\mathrm{eff} = 0$ \textbf{else}
+      $\max(\lambda_{\min},\ k/(k + n_\mathrm{eff}))$
+    \State $\mu \gets \lambda\, SR + (1-\lambda)\,\bar x$;\quad
+      $\sigma^2_\mathrm{eff} \gets \big(\lambda\, SR_\sigma^2 + (1-\lambda)\, s^2\big)\big(1 + 1/(k + n_\mathrm{eff})\big)$
+    \State $z_{t,f} \gets (x_{t,f} - \mu)/\sigma_\mathrm{eff}$
+      \Comment{missing if day $t$ is invalid}
+  \EndFor
+  \For{$S \in \{M, D\}$}
+    \If{observed share of $w^S \ge 0.3$}
+      \State $D_t^S \gets \sum_f w_f \min\big(4, \max(0, s_f z_{t,f} - \tau_f)\big) \big/ \sum_f w_f$
+    \EndIf
+    \State $\tilde D_t^S \gets$ \Call{EWMA}{$D^S, \alpha$}
+      \Comment{restarts after $n$ missing days}
+  \EndFor
+  \State $C \gets \{S : \tilde D_t^S \ge \theta\ \wedge\ \#\{u \in (t-n, t] : D_u^S \ge \theta\} \ge k$
+  \Statex \hspace{\algorithmicindent}\hspace{\algorithmicindent}$\wedge\ t$ not tagged
+    $\wedge$ no $S$-alert within cooldown $\wedge$ no other-state alert in the last $n-1$ days$\}$
+  \If{$C \neq \emptyset$}
+    \State fire an alert for $\arg\max_{S \in C} \tilde D_t^S$; message from the top-3 contributing features
+  \EndIf
+  \If{the user confirms an alert}
+    \State mark its days as an episode ($v_d = 0.2$) and update $w$ with $w(m)$
+  \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+The implementation is in \texttt{src/pipeline/baseline.py} (the baseline up to
+$\sigma_\mathrm{eff}$), \texttt{deviation.py} (sensitivities, $z$ and $D$), \texttt{alerts.py}
+(EWMA and the alert decision) and \texttt{replay.py} (confirmed episodes).
+
+\subsubsection{Parameters and why they were chosen}
+
+All values are in \texttt{config/pipeline.yaml}. They are validated at load time, so an unknown
+key or an invalid value fails loudly (Table~\ref{tab:params}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Parameters and their justification.}
+\label{tab:params}
+\begin{tabular}{@{}p{0.27\textwidth}p{0.22\textwidth}p{0.45\textwidth}@{}}
+\toprule
+Parameter & Value & Reason \\
+\midrule
+$r_q$ by item type & S 1.0, S+F 0.9, C+F 0.8, C 0.7 & Structured answers are the least ambiguous; free text passes through an imperfect NLI step. \\
+$k_\mathrm{base}$ & onset/wake 10, duration 7, sleep var.\ 5, other 3 & Values from the project brief. Features without a question fall back to population priors and deserve the least trust. \\
+$\lambda_{\min}$ & 0.1 & Anchors the baseline against slow drift into a long episode. \\
+$\sigma_\mathrm{eff}$ uncertainty term & on & Without it, day-0 z-scores are overconfident. \\
+$\tau_{\min}$ / $\tau_{\max}$ & 1.5 / 3.0 SD & 1.5 SD is unusual but common; 3 SD is rare under normal data. \\
+First-signs boost & $\times 1.5$, $w \le 1$ & Value from the brief; the cap keeps $w$ a valid weight. \\
+Robust location and spread & median, $1.4826\cdot$MAD & Tolerant of sensor glitches (Section~\ref{app:robust}). \\
+Minimum days for sensor spread & 5 & An SD from 1--4 days is unreliable and collapses the band. \\
+Excess cap & 4 & One glitch cannot dominate $D$. \\
+Enough-data share & 30\% of $w$ & Avoids a score from one or two features. \\
+EWMA $\alpha$ fast / slow & 0.5 / 0.25 & Spans of about 3 and 7 days, matching the persistence windows. \\
+Persistence fast / slow & 2 of 3 / 4 of 7 & Values from the brief; a single outlier day cannot fire (Section~\ref{app:spike}). \\
+Cooldown fast / slow & 7 / 14 days & One message per episode. \\
+Threshold $\theta$ & 0.15 & Calibrated on unmodified data before any episode was scored (Section~\ref{app:calib}). \\
+Day weights & episode 0.2, confounder 0.3, treatment 0.5 & Down-weighted rather than zero, so a long reported episode does not freeze learning. \\
+$k_w$ & 2 & Two confirmed episodes count as much as the self-report. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ======================================================================================
+\subsection{Evaluation method}
+\label{app:method}
+
+\paragraph{Data.} A flattened Apple Health export from one person (Zepp watch and iPhone),
+covering 839 days after the chosen onboarding date (2023-03-26 to 2025-07-11). Wear is
+irregular: 310 nights are valid for sleep and 478 days for activity. The first $\sim$110 days
+are well covered, and much of the rest is sparse. Days before the onboarding date are
+discarded, so ``no history at day 0'' holds.
+
+\paragraph{Personas.} Three synthetic onboarding profiles are run on the same sensor data
+(Table~\ref{tab:personas}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Synthetic personas.}
+\label{tab:personas}
+\begin{tabular}{@{}lp{0.55\textwidth}l@{}}
+\toprule
+Persona & Answers & Onset speed \\
+\midrule
+\texttt{sleep\_sensitive} & Sleep drops sharply in high periods and rises in low periods. Confident, specific answers. & fast \\
+\texttt{activity\_sensitive} & Activity and going out change most; sleep stays stable. & slow \\
+\texttt{vague} & ``Not sure'' or very short answers, some in Danish, several skipped. Falls back to population priors. & slow (default) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Injected episodes.} Episodes are injected on valid days only, with a linear ramp-in.
+The rolling features are recomputed afterwards (Table~\ref{tab:events}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Injected events.}
+\label{tab:events}
+\begin{tabular}{@{}lp{0.55\textwidth}l@{}}
+\toprule
+Event & Changes & Duration \\
+\midrule
+mania-like & sleep $-2$\,h, onset $+90$\,min, wake $-30$\,min, steps and distance $\times 1.4$ & 5--10 days, 2-day ramp \\
+depression-like & sleep $+1.5$\,h, wake $+90$\,min, steps and distance $\times 0.5$ & 10--21 days, 3-day ramp \\
+travel (confounder) & onset and wake $+2$\,h, activity timing $+2$\,h, steps $\times 1.3$, distance $\times 3$ & 7 days \\
+exam (confounder) & sleep $-1.5$\,h, onset $+60$\,min, wake $-30$\,min, steps and distance $\times 0.7$ & 7 days \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Episodes start on day 3, 14 or 60 after onboarding, with $\pm 2$ days of jitter.
+  \item If less than 60\% of an event's days have sleep and activity data, the start moves
+    forward (by at most 30 days) until it reaches that share. Without this, every day-60 event
+    fell into a watch sync gap. Day-60 events actually start on day 63--71.
+  \item Each cell has 30 seeded repeats.
+  \item \textbf{A detection} is an alert of the matching state between the episode start and 7
+    days after its end. \textbf{The delay} is the number of days from the episode start to the
+    first matching alert.
+\end{itemize}
+
+\paragraph{Settings compared.} Baseline: blended, self-report only (\texttt{sr\_only},
+$\lambda = 1$) or sensor only (\texttt{sensor\_only}, $\lambda = 0$, no baseline before 7 valid
+days); sensitivity on (personalised $w$) or off (every $w = 0.5$); and blended with alerts
+suppressed on tagged days. All settings use the same seeded events. Every setting is also
+replayed on the unmodified data, so alerts that would have fired anyway can be told apart from
+alerts caused by the injection.
+
+\paragraph{Statistics.} Detection rates are given with a 95\% Wilson interval. Settings are
+compared with blended on the same events, with an exact two-sided McNemar test on the
+discordant pairs. The repeats of one cell share the same person's data around the same start
+day, so they are not independent samples: the intervals describe the spread over seeded
+durations and start jitter, not over people.
+
+% ======================================================================================
+\subsection{Results}
+\label{app:results}
+
+\subsubsection{Threshold calibration}
+\label{app:calib}
+
+The threshold was chosen on \textbf{unmodified} data, before any episode was scored. It is the
+lowest value on the grid with at most 1 false alert per 30 observed days for every persona
+(blended, sensitivity on). \texttt{python -m pipeline evaluate} refuses to run if the
+configured threshold disagrees with this rule (Table~\ref{tab:calib}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{False alerts per 30 observed days on unmodified data.}
+\label{tab:calib}
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$\theta$ & activity\_sensitive & sleep\_sensitive & vague \\
+\midrule
+0.05 & 0.22 & 1.87 & 0.31 \\
+0.10 & 0.14 & 1.33 & 0.12 \\
+\textbf{0.15} & \textbf{0.11} & \textbf{0.80} & \textbf{0.06} \\
+0.20 & 0.04 & 0.60 & 0.00 \\
+0.30 & 0.04 & 0.27 & 0.00 \\
+0.50 & 0.00 & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\texttt{sleep\_sensitive} is the binding persona: its sleep is weighted fully and the person's
+real sleep varies a lot. Over the 839 days, the calibrated rule gives 3, 12 and 1 alerts for the
+three personas. Because the data has no labels, every one of them counts as a false alert here.
+
+\textbf{Stability.} The same rule applied to only the first 120 days (where every episode is
+injected) or only the rest gives the thresholds in Table~\ref{tab:stability}. The choice moves
+by one grid step depending on the data, and a threshold chosen on the later part slightly
+exceeds the target on the early part (1.22). The threshold is calibrated on the same data it is
+evaluated on, which is a limitation (Section~\ref{app:limits}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Calibration stability: worst persona's false alerts per 30 observed days.}
+\label{tab:stability}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Calibrated on & Threshold chosen & Same part & Other part \\
+\midrule
+all days & 0.15 & 0.80 & -- \\
+first 120 days & 0.20 & 0.92 & 0.51 \\
+later days & 0.15 & 0.68 & 1.22 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Detection (blended baseline, sensitivity on)}
+
+Pooled over 540 trials (3 personas $\times$ 2 episode types $\times$ 3 start days $\times$ 30
+repeats):
+\begin{itemize}
+  \item Overall detection is \textbf{0.44}: 0.51 (0.45--0.57) for mania-like and 0.37
+    (0.31--0.43) for depression-like episodes.
+  \item The median delay is \textbf{5 days} from the episode start.
+  \item Detection grows with time since onboarding: \textbf{0.27} (0.21--0.34) for episodes
+    starting on day 3, \textbf{0.48} (0.41--0.56) on day 14 and \textbf{0.57} (0.49--0.64) on
+    day $\sim$65.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Detection rate (95\% CI) and median delay (days) per persona and cell.}
+\label{tab:detection}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Persona & Episode & Day 3 & Day 14 & Day $\sim$65 & Median delay \\
+\midrule
+sleep\_sensitive & mania-like & 1.00 (0.89--1.00) & 0.70 (0.52--0.83) & 0.67 (0.49--0.81) & 4 / 3 / 2 \\
+sleep\_sensitive & depression-like & 0.57 (0.39--0.73) & 0.50 (0.33--0.67) & 1.00 (0.89--1.00) & 2 / 3 / 5.5 \\
+activity\_sensitive & mania-like & 0.00 (0.00--0.11) & 1.00 (0.89--1.00) & 0.40 (0.25--0.58) & -- / 6 / 0 \\
+activity\_sensitive & depression-like & 0.00 (0.00--0.11) & 0.33 (0.19--0.51) & 0.00 (0.00--0.11) & -- / 7 / -- \\
+vague & mania-like & 0.07 (0.02--0.21) & 0.37 (0.22--0.54) & 0.40 (0.25--0.58) & 12 / 8 / 6 \\
+vague & depression-like & 0.00 (0.00--0.11) & 0.00 (0.00--0.11) & 0.93 (0.79--0.98) & -- / -- / 8 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Detections not explained by background alerts.} Some detections coincide with an alert
+that also fires on the unmodified data in the same window, so the injection did not cause them.
+Table~\ref{tab:background} separates these. The share is a conservative lower bound: an injected
+change can also strengthen an alert that was going to fire anyway.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Detection rate, all settings, pooled over personas, episode types and start days (540
+trials each).}
+\label{tab:background}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Setting & Detection & \parbox[b]{0.24\textwidth}{\centering Detected, but an alert also\\fires without injection} & \parbox[b]{0.2\textwidth}{\centering Caused by\\the injection} \\
+\midrule
+\textbf{blended} & \textbf{0.44} & 0.10 & \textbf{0.34} \\
+blended (sensitivity off) & 0.43 & 0.05 & 0.37 \\
+sr\_only & 0.31 & 0.02 & 0.29 \\
+sr\_only (sensitivity off) & 0.33 & 0.05 & 0.28 \\
+sensor\_only & 0.50 & 0.18 & 0.31 \\
+sensor\_only (sensitivity off) & 0.57 & 0.32 & 0.25 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The raw detection rates favour sensor-only. But 37\% of sensor-only's detections are background
+alerts, which fire whether or not an episode is present; with sensitivity off the share is 56\%.
+For blended it is 24\%. Counting only the detections caused by the injection, \textbf{blending
+beats either pure source}. For example, \texttt{activity\_sensitive} mania-like at day $\sim$65
+scores 0.40, and all of it is background.
+
+\begin{figure}[htbp]
+\centering
+\appendixfigure{paper_ablation.png}{\textwidth}
+\caption{Detection rate (95\% CI) by baseline type, persona, episode type and start day.}
+\label{fig:ablation}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\appendixfigure{paper_scores_sleep_sensitive.png}{\textwidth}
+\caption{Daily mania-like and depression-like scores for \texttt{sleep\_sensitive} in one
+trial. Grey dots are the raw scores, the line is the smoothed score and triangles are alerts.
+Shaded: one injected episode of each kind.}
+\label{fig:scores}
+\end{figure}
+
+\subsubsection{Ablations: why blend, and why personalise}
+
+Table~\ref{tab:paired} compares each setting with blended on the same 540 seeded events, and
+Table~\ref{tab:false} gives the false-alert rates. The threshold was calibrated for blended
+only, so every other setting runs at a different operating point;
+Section~\ref{app:operating} compares them across all thresholds.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Paired comparison with blended (540 events). ``Only blended'' / ``only setting''
+count the trials where exactly one of the two detected the episode.}
+\label{tab:paired}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Setting & Blended & Setting & Only blended & Only setting & McNemar $p$ \\
+\midrule
+sr\_only & 0.44 & 0.31 & 87 & 17 & $<0.001$ \\
+sensor\_only & 0.44 & 0.50 & 43 & 73 & 0.007 \\
+blended (sensitivity off) & 0.44 & 0.43 & 80 & 72 & 0.57 \\
+sr\_only (sensitivity off) & 0.44 & 0.33 & 133 & 74 & $<0.001$ \\
+sensor\_only (sensitivity off) & 0.44 & 0.57 & 63 & 134 & $<0.001$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{False alerts per 30 observed days on unmodified data.}
+\label{tab:false}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Setting & activity\_sensitive & sleep\_sensitive & vague \\
+\midrule
+\textbf{blended} & \textbf{0.11} & \textbf{0.80} & \textbf{0.06} \\
+sr\_only & 0.32 & 1.20 & 0.37 \\
+sensor\_only & 0.11 & 1.17 & 0.13 \\
+blended (sensitivity off) & 0.19 & 0.37 & 0.12 \\
+sr\_only (sensitivity off) & 1.11 & 1.05 & 0.49 \\
+sensor\_only (sensitivity off) & 0.13 & 0.57 & 0.19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Self-report only} is strong in the first days but never adapts to the real
+    person. It detects significantly less overall (0.31 against 0.44, $p < 0.001$) and has the
+    most false alerts (up to 1.20 per 30 days).
+  \item \textbf{Sensor only} has no baseline before 7 valid days and detects poorly on day 3
+    (0.16 against 0.27). Its raw detection lead later on is mostly background alerts
+    (Table~\ref{tab:background}). It also has more false alerts than blended for
+    \texttt{sleep\_sensitive} (1.17 against 0.80).
+  \item \textbf{Blending} has no more false alerts than either pure source for any persona.
+    Among the three baseline types it has the most detections caused by the injection (0.34,
+    against 0.29 and 0.31). This supports the core idea: self-report anchors the early days, and
+    sensor data takes over later.
+  \item \textbf{Personalisation helps only when the episode matches the answers.} Overall,
+    sensitivity on and off are not significantly different ($p = 0.57$), and sensitivity off
+    has fewer false alerts for \texttt{sleep\_sensitive} (0.37 against 0.80). Personalisation
+    wins where the answers describe the injected change: \texttt{sleep\_sensitive}
+    depression-like, 0.69 on against 0.33 off. It loses where they do not:
+    \texttt{activity\_sensitive} said its sleep does not change, so its sleep weight is
+    $\sim$0 and the depression-like episode (mostly a sleep change) is missed (0.11 on against
+    0.33 off). With real patients, whose answers describe their own episodes, the matching case
+    is the intended one. Here the personas' answers do not describe the person whose data is
+    used.
+\end{itemize}
+
+\subsubsection{Operating curve}
+\label{app:operating}
+
+Every trial was re-scored at each threshold on the calibration grid, so detection can be read
+against false alerts at any threshold, not only at 0.15 (Figure~\ref{fig:operating},
+Table~\ref{tab:operating}). Self-report only is dominated: it gets lower detection at every
+false-alert rate. For \texttt{sleep\_sensitive} and \texttt{activity\_sensitive}, blended with
+sensitivity off reaches a similar or better curve than blended with sensitivity on, which
+repeats the personalisation finding above.
+
+\begin{figure}[htbp]
+\centering
+\appendixfigure{paper_operating_curve.png}{\textwidth}
+\caption{Detection against false alerts per 30 observed days as the threshold moves. The ring
+marks $\theta = 0.15$.}
+\label{fig:operating}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Operating curve, blended baseline, sensitivity on. Det.\ = detection rate,
+FA = false alerts per 30 observed days.}
+\label{tab:operating}
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{activity\_sensitive} & \multicolumn{2}{c}{sleep\_sensitive} & \multicolumn{2}{c}{vague} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+$\theta$ & Det. & FA & Det. & FA & Det. & FA \\
+\midrule
+0.05 & 0.37 & 0.22 & 0.83 & 1.87 & 0.66 & 0.31 \\
+0.10 & 0.32 & 0.14 & 0.77 & 1.33 & 0.51 & 0.12 \\
+\textbf{0.15} & \textbf{0.29} & \textbf{0.11} & \textbf{0.74} & \textbf{0.80} & \textbf{0.29} & \textbf{0.06} \\
+0.20 & 0.23 & 0.04 & 0.53 & 0.60 & 0.22 & 0.00 \\
+0.30 & 0.19 & 0.04 & 0.36 & 0.27 & 0.16 & 0.00 \\
+0.50 & 0.12 & 0.00 & 0.21 & 0.00 & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Dose-response}
+
+The injected changes were multiplied by 0.5--2. An additive change is multiplied by the scale;
+a factor $f$ becomes $1 + \mathrm{scale}\cdot(f-1)$ (Table~\ref{tab:dose},
+Figure~\ref{fig:dose}). Detection rises with the size of the change in every cell, which shows
+that the score responds to the injected change and not to chance. Some parts of the curves stay
+flat at small scales, for example \texttt{vague} depression-like at 0.31 and
+\texttt{activity\_sensitive} mania-like on day $\sim$65 at 0.40. These flat parts are background
+alerts, not the injection. At the brief's magnitudes ($\times 1$), the step changes are small
+compared with this person's day-to-day step variability (SD $\approx$ 40\% of the mean), so
+activity-only detection is weak until the changes are larger.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Detection rate by size of the injected change, blended, pooled over start days (90
+trials per cell; 95\% intervals in \texttt{dose\_response.csv}).}
+\label{tab:dose}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Persona & Episode & $\times 0.5$ & $\times 0.75$ & $\times 1$ & $\times 1.5$ & $\times 2$ \\
+\midrule
+sleep\_sensitive & mania-like & 0.29 & 0.61 & 0.79 & 0.98 & 1.00 \\
+sleep\_sensitive & depression-like & 0.33 & 0.47 & 0.69 & 0.94 & 1.00 \\
+activity\_sensitive & mania-like & 0.36 & 0.44 & 0.47 & 0.70 & 0.80 \\
+activity\_sensitive & depression-like & 0.00 & 0.00 & 0.11 & 0.57 & 0.94 \\
+vague & mania-like & 0.01 & 0.04 & 0.28 & 0.72 & 0.81 \\
+vague & depression-like & 0.31 & 0.31 & 0.31 & 0.61 & 0.76 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\appendixfigure{paper_dose_response.png}{\textwidth}
+\caption{Detection by size of the injected change, per start day. The dashed line marks the
+brief's magnitudes.}
+\label{fig:dose}
+\end{figure}
+
+\subsubsection{Confounder weeks}
+
+A travel or exam week was injected, tagged by the user or not. Table~\ref{tab:confounders}
+shows the share of trials with any alert in the week plus 7 days (60 trials per cell). Travel
+weeks look mania-like (later rhythm, more movement) and usually alert; exam weeks alert less
+often. Tagging alone lowers the baseline weight of those days but leaves the deviation visible
+(brief behaviour). Suppressing alerts on tagged days removes almost all confounder alerts, and
+it does not change the false-alert rate on unmodified data (Table~\ref{tab:false}). The
+accepted trade-off is that a real episode during a tagged week is hidden as well.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Share of confounder weeks with an alert.}
+\label{tab:confounders}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Travel} & \multicolumn{2}{c}{Exam} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Persona & untagged & tagged + suppression & untagged & tagged + suppression \\
+\midrule
+activity\_sensitive & 0.80 & 0.40 & 0.28 & 0.00 \\
+sleep\_sensitive & 0.90 & 0.00 & 0.50 & 0.00 \\
+vague & 0.90 & 0.00 & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ======================================================================================
+\subsection{Evidence for individual design choices}
+\label{app:design}
+
+These experiments isolate single design decisions. Sections \ref{app:robust}--\ref{app:runtime}
+come from \texttt{docs/appendix/appendix\_benchmarks.py}. Sections \ref{app:wear} and
+\ref{app:delay} were recorded in \texttt{PLAN.md} when the decisions were made. They used the
+settings of that time (5 repeats per cell, and partly an older threshold), so compare their rows
+with each other, not with Section~\ref{app:results}.
+
+\subsubsection{Robust baseline (median/MAD rather than mean/SD)}
+\label{app:robust}
+
+Wearables produce gross glitches: a watch that logs a 30-minute ``night'', or a step counter
+that double-counts. To test the effect, a share of the person's real weekday values was replaced
+by values 6 SD from the mean (500 random draws per cell), and the shift of each estimator was
+measured in units of the clean SD (Table~\ref{tab:robust}). With 5\% glitch days the mean moves
+7 times further than the median, and the SD grows by 62\% against 11\% for the MAD. A wider SD
+widens every band and hides real episodes. The robust estimators keep the baseline and the band
+close to the clean values.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Shift in location (in clean SDs) and spread (ratio to clean) for
+\texttt{sleep\_duration} (227 weekday nights). \texttt{sleep\_onset} and \texttt{steps} behave
+almost identically (\texttt{results/robust\_estimator.csv}).}
+\label{tab:robust}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+Contaminated days & Median shift & Mean shift & MAD spread ratio & SD spread ratio \\
+\midrule
+2\% & 0.02 & 0.13 & 1.05 & 1.32 \\
+5\% & 0.04 & 0.29 & 1.11 & 1.62 \\
+10\% & 0.10 & 0.61 & 1.26 & 2.04 \\
+20\% & 0.25 & 1.19 & 1.53 & 2.55 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Persistence on the raw score: a single outlier day does not fire}
+\label{app:spike}
+
+On 20 random well-covered days (day $\ge 30$), \textbf{one day} was given the mania-like change at
+$\times 1$, $\times 2$ and $\times 4$ the episode size (no ramp). This gives 60 trials per
+variant and size across the three personas. A trial counts as an alert if a new alert, absent on
+the unmodified data, fires within 7 days. Three variants were compared: the \textbf{full rule}
+(Section~\ref{app:alertrule}); \textbf{no persistence} ($k = 1$ of $n = 1$, EWMA kept); and
+\textbf{raw threshold} (no EWMA and no persistence).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Share of single-day spikes that cause a new alert (95\% CI).}
+\label{tab:spike}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variant & $\times 1$ & $\times 2$ & $\times 4$ \\
+\midrule
+\textbf{full rule} & \textbf{0.10} (0.05--0.20) & \textbf{0.13} (0.07--0.24) & \textbf{0.15} (0.08--0.26) \\
+no persistence & 0.12 (0.06--0.22) & 0.35 (0.24--0.48) & 0.70 (0.57--0.80) \\
+raw threshold & 0.12 (0.06--0.22) & 0.48 (0.36--0.61) & 0.65 (0.52--0.76) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Without persistence, the number of false alerts grows with the size of the spike: one extreme day
+is enough. With the full rule it stays flat at 10--15\% whatever the size
+(Table~\ref{tab:spike}). Every remaining case was checked. Each of these spikes landed within $n$
+days of days whose unmodified mania-like score was already above threshold on at least $k-1$
+days, so the spike completed an almost-met window. No spike on an otherwise quiet stretch fired
+an alert. The unit test \texttt{test\_single\_outlier\_never\_fires} checks the same property.
+
+\subsubsection{Runtime and the free-text scorer}
+\label{app:runtime}
+
+A full replay of 839 days for one persona takes about \textbf{0.4\,s} (median of 5 runs;
+$\approx$ 0.5\,ms per day) on an Apple Silicon Mac. It covers the baseline history for 11
+features $\times$ 2 day types, the daily scores and the alert rule. Scoring the free-text answers
+with the NLI model happens once, at onboarding, and is not part of this time. The full evaluation
+(onboarding, calibration, 7 settings, episodes, confounders, operating curve and dose-response)
+takes 3\,min 17\,s in parallel processes.
+
+Table~\ref{tab:nli} tests the NLI scorer. For each feature, hand-written answers that clearly
+describe a change (``high'') were compared with answers about \emph{neighbouring} features
+(``low''), which tests for leakage. Every feature separates by more than the required 0.3
+margin, with the correct direction, including the Danish examples. The weakest margins are
+\texttt{sleep\_duration} (0.43) and \texttt{distance} (0.49): their high answers score lower than
+for the other features, and for \texttt{distance} the low answers score higher (0.22). Earlier
+hypothesis wordings that named the state (``when my mood is high \ldots'') confused high and low
+periods, so every sensitivity question is now asked per state and no hypothesis names the state.
+
+\begin{table}[htbp]
+\centering\small
+\caption{NLI scorer separation: mean score $a$ of high and low example answers (mania set and
+weekend set; the depression set uses the same sentences). Required margin: 0.3.}
+\label{tab:nli}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Feature & High: mean $a$ & Low: mean $a$ & Margin & Direction correct \\
+\midrule
+sleep\_duration & 0.52 & 0.09 & 0.43 & 3/3 \\
+sleep\_onset & 0.99 & 0.00 & 0.99 & 3/3 \\
+wake\_time & 0.96 & 0.02 & 0.94 & 2/2 \\
+night\_awakenings & 0.96 & 0.01 & 0.95 & 2/2 \\
+sleep\_variability & 0.67 & 0.00 & 0.67 & 2/2 \\
+steps & 0.96 & 0.09 & 0.87 & 2/2 \\
+activity\_timing & 0.82 & 0.02 & 0.80 & 2/2 \\
+activity\_variability & 0.97 & 0.04 & 0.92 & 2/2 \\
+distance & 0.71 & 0.22 & 0.49 & 2/2 \\
+weekend set (onset, wake, duration, steps) & 0.93--1.00 & 0.00 & $\ge 0.93$ & all \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Watch wear out of the score}
+\label{app:wear}
+
+With watch wear in the score (the brief's behaviour), it was the top reason in 13 of 27 alerts
+on the real data (``you've worn your watch less''). That is mostly charging or forgetting, and
+less wear already shows up as fewer steps. Taking it out made room for real signals
+(Table~\ref{tab:wear}). The cost: wrong-state alerts during episodes rose from 6\% to 13\% of
+trials. The later one-message-per-window rule (Section~\ref{app:alertrule}) addresses this.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Effect of removing watch wear from the score (recorded 2026-11-11).}
+\label{tab:wear}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Setting & Detection & Day 3 & Day 14 & Day $\sim$65 & Alerts on real data \\
+\midrule
+wear in, $\theta = 0.2$ & 0.32 & 0.07 & 0.40 & 0.50 & 27 \\
+wear out, $\theta = 0.2$ & 0.32 & 0.17 & 0.30 & 0.50 & 11 \\
+\textbf{wear out, $\theta = 0.15$ (current)} & \textbf{0.46} & 0.27 & 0.53 & 0.57 & 18 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Delayed baseline (tested, rejected)}
+\label{app:delay}
+
+The idea was that a day joins the sensor baseline only \texttt{delay\_days} later, so an ongoing
+change is scored against the baseline from before it instead of being learned as normal
+(Table~\ref{tab:delay}). There was no overall gain. The weighted median barely moves during a
+5--21-day episode, and alerts fire after a median of 5 days, before the episode could be
+absorbed. A delay mainly keeps the wide early self-report spread for longer, which costs
+detection at day 14. Early misses therefore come from the \textbf{wide early spread}, not from
+the episode leaking into the baseline.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Delayed baseline (recorded 2026-11-11).}
+\label{tab:delay}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Delay & Detection & Day 3 & Day 14 & Day $\sim$65 & Worst false alerts / 30 d \\
+\midrule
+\textbf{0 (current)} & \textbf{0.32} & 0.07 & 0.40 & 0.50 & 0.87 \\
+7 days & 0.32 & 0.17 & 0.30 & 0.50 & 0.73 \\
+14 days & 0.28 & 0.17 & 0.13 & 0.53 & 0.87 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Unit tests}
+
+The repository has 159 automated tests (\texttt{pytest}). 16 of them use the real NLI model and
+4 use the real data file. On 2026-11-29, \textbf{all 159 passed} (about 1 min). The tests check,
+among other things:
+\begin{itemize}
+  \item $\lambda = 1$ at $n_\mathrm{eff} = 0$, $\lambda = 0.5$ at $n_\mathrm{eff} = k$, and
+    $\lambda$ is never below $\lambda_{\min}$;
+  \item the day-0 profile equals the onboarding values exactly;
+  \item days with too little wear do not change the baseline;
+  \item \textbf{no look-ahead}: changing day $t$'s data does not change day $t$'s profile;
+  \item a deviation in the unexpected direction adds nothing to $D$;
+  \item a single outlier day never fires an alert, and a sustained episode does;
+  \item the cooldown blocks a second alert;
+  \item the episode update $w(m)$ behaves as specified on synthetic confirmed episodes;
+  \item high and low example answers separate for every feature (Table~\ref{tab:nli});
+  \item no message contains a forbidden word (manic, mania, depressed, depression, bipolar,
+    episode).
+\end{itemize}
+
+% ======================================================================================
+\subsection{Limitations}
+\label{app:limits}
+
+\begin{itemize}
+  \item \textbf{One person, synthetic personas.} All sensor data comes from one person, and the
+    personas' answers do not describe that person. This drives several findings: biased
+    self-reports hide episodes in the same direction, and personalisation is penalised when the
+    answers do not match the injected change.
+  \item \textbf{Generic injected episodes.} The episodes use the brief's fixed magnitudes. They
+    are not shaped by each persona's own answers, and they are not real episodes.
+  \item \textbf{Calibration on the evaluation data.} The threshold is chosen on the same
+    unmodified data the false-alert rates are measured on. The stability check
+    (Section~\ref{app:calib}) shows it moves by one grid step on part of the data.
+  \item \textbf{Correlated repeats.} The 30 repeats per cell share the same underlying days, so
+    the confidence intervals understate the uncertainty about other people.
+  \item \textbf{Hand-set population priors.} The fallbacks used by the \texttt{vague} persona are
+    placeholders, partly checked against the literature.
+  \item \textbf{No forgetting by default.} The sensor part uses every past valid day, so a lasting
+    change of habits is absorbed slowly. A rolling window is implemented but has not been
+    evaluated.
+  \item \textbf{Missing versus zero.} A night where the watch was worn but recorded no sleep is
+    treated as missing, not as ``no sleep''.
+\end{itemize}
+
+% ======================================================================================
+\subsection{Reproducing the numbers}
+\label{app:repro}
+
+\begin{verbatim}
+uv sync                                       # or: uv pip install -e . pytest
+python -m pipeline download-model             # once: ~1 GB NLI model (only network step)
+python -m pipeline evaluate                   # results section: outputs/metrics/, figures
+python docs/appendix/appendix_benchmarks.py   # design-choice tables -> docs/appendix/results/
+pytest                                        # unit tests (pytest -m "not nli" skips the model)
+\end{verbatim}
+
+The raw health export (\texttt{data/raw/health\_data.csv}) is special-category data under GDPR
+Art.~9 and is not in the repository. Every run is seeded (\texttt{simulation.seed: 42}).
+Re-running \texttt{evaluate} on 2026-11-29 reproduced the previous \texttt{summary.md} byte for
+byte. The results section comes from \texttt{outputs/metrics/} (\texttt{summary.md} and its
+CSV files; Table~\ref{tab:background} from \texttt{episodes.csv}). The design-choice tables come
+from \texttt{docs/appendix/results/}, and Sections \ref{app:wear}--\ref{app:delay} from the
+2026-11-11 entries of the phase log in \texttt{PLAN.md}.

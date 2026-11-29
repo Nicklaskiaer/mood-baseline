@@ -7,6 +7,12 @@ An alert for state S fires on day t when all hold:
   - no alert for S fired in the last cooldown_days.
 Persistence uses the raw score so a single outlier day can never fire: with smoothing alone,
 one extreme day stays above threshold for several smoothed days.
+
+With `alerts.one_message_per_window` on, the two states are decided together: an alert of one
+state keeps the other state silent for the n days its message describes, and if both could fire
+on the same day only the one with the higher smoothed score does. A feature can count for both
+states (a later bedtime, for example), and without this the person gets two messages about the
+same days.
 """
 
 from __future__ import annotations
@@ -39,22 +45,49 @@ def ewma(values: np.ndarray, alpha: float, reset_after: int) -> np.ndarray:
     return out
 
 
-def alert_days(raw: np.ndarray, smooth: np.ndarray, threshold: float, speed: AlertSpeed,
-               blocked: np.ndarray | None = None) -> np.ndarray:
-    """`blocked` days (e.g. tagged confounders, if suppression is on) neither count nor fire."""
+def candidate_days(raw: np.ndarray, smooth: np.ndarray, threshold: float, speed: AlertSpeed,
+                   blocked: np.ndarray | None = None) -> np.ndarray:
+    """Days that meet the score and persistence conditions, before any cooldown.
+    `blocked` days (e.g. tagged confounders, if suppression is on) neither count nor fire."""
     above = np.nan_to_num(raw, nan=-np.inf) >= threshold
     if blocked is not None:
         above &= ~blocked
-    fired = np.zeros(len(raw), dtype=bool)
-    last = -10**9
+    ok = np.zeros(len(raw), dtype=bool)
     for t in range(len(raw)):
-        window = above[max(0, t - speed.n + 1): t + 1]
         if blocked is not None and blocked[t]:
             continue
-        if (not np.isnan(raw[t]) and smooth[t] >= threshold and window.sum() >= speed.k
-                and t - last >= speed.cooldown_days):
+        window = above[max(0, t - speed.n + 1): t + 1]
+        ok[t] = not np.isnan(raw[t]) and smooth[t] >= threshold and window.sum() >= speed.k
+    return ok
+
+
+def alert_days(raw: np.ndarray, smooth: np.ndarray, threshold: float, speed: AlertSpeed,
+               blocked: np.ndarray | None = None) -> np.ndarray:
+    """One state on its own: candidate days thinned by the cooldown."""
+    ok = candidate_days(raw, smooth, threshold, speed, blocked)
+    fired = np.zeros(len(raw), dtype=bool)
+    last = -10**9
+    for t in np.flatnonzero(ok):
+        if t - last >= speed.cooldown_days:
             fired[t] = True
             last = t
+    return fired
+
+
+def alert_days_joint(raw: dict[str, np.ndarray], smooth: dict[str, np.ndarray], threshold: float,
+                     speed: AlertSpeed, blocked: np.ndarray | None = None) -> dict[str, np.ndarray]:
+    """All states together (`one_message_per_window`): each state keeps its own cooldown, an alert
+    of another state in the last n - 1 days blocks it, and on a tie day the higher smoothed score fires."""
+    ok = {s: candidate_days(raw[s], smooth[s], threshold, speed, blocked) for s in raw}
+    fired = {s: np.zeros(len(raw[s]), dtype=bool) for s in raw}
+    last = {s: -10**9 for s in raw}
+    for t in range(len(next(iter(raw.values())))):
+        free = [s for s in raw if ok[s][t] and t - last[s] >= speed.cooldown_days
+                and all(t - last[o] >= speed.n for o in raw if o != s)]
+        if free:
+            s = max(free, key=lambda st: smooth[st][t])
+            fired[s][t] = True
+            last[s] = t
     return fired
 
 
@@ -83,14 +116,18 @@ def run_alerts(scores: pd.DataFrame, onb: OnboardingProfile, cfg: PipelineConfig
     """Add D_<state>_smooth and alert_<state> columns to the daily scores."""
     speed = speed_for(onb, cfg)
     out = scores.copy()
+    raw = {s: out[f"D_{s}"].to_numpy(float) for s in STATES}
+    smooth = {s: ewma(raw[s], speed.alpha, reset_after=speed.n) for s in STATES}
+    blocked = None
+    if cfg.alerts.suppress_tagged_days and "tagged" in out.columns:
+        blocked = out["tagged"].to_numpy(bool)
+    if cfg.alerts.one_message_per_window:
+        fired = alert_days_joint(raw, smooth, cfg.alerts.threshold, speed, blocked)
+    else:
+        fired = {s: alert_days(raw[s], smooth[s], cfg.alerts.threshold, speed, blocked) for s in STATES}
     for state in STATES:
-        raw = out[f"D_{state}"].to_numpy(float)
-        smooth = ewma(raw, speed.alpha, reset_after=speed.n)
-        out[f"D_{state}_smooth"] = smooth
-        blocked = None
-        if cfg.alerts.suppress_tagged_days and "tagged" in out.columns:
-            blocked = out["tagged"].to_numpy(bool)
-        out[f"alert_{state}"] = alert_days(raw, smooth, cfg.alerts.threshold, speed, blocked)
+        out[f"D_{state}_smooth"] = smooth[state]
+        out[f"alert_{state}"] = fired[state]
     return out
 
 

@@ -1,0 +1,9 @@
+{
+  "name": "Ally",
+  "short_name": "Ally",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e4edeb",
+  "theme_color": "#2f5a8c",
+  "icons": []
+}
