@@ -10,3 +10,5 @@ __pycache__/
 
 # Generated launch-video output (/brag)
 brag-output/
+
+docs/appendix/
