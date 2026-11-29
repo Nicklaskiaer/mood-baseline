@@ -1,0 +1,55 @@
+persona,state,feature,w,s,tau,source
+activity_sensitive,mania,sleep_duration,0.05902099609375,-1,2.911468505859375,answer
+activity_sensitive,mania,sleep_onset,0.004650115966796875,1,2.9930248260498047,answer
+activity_sensitive,mania,wake_time,0.00617218017578125,-1,2.990741729736328,answer
+activity_sensitive,mania,night_awakenings,0.1715087890625,1,2.74273681640625,answer
+activity_sensitive,mania,sleep_variability,0.011810302734375,1,2.9822845458984375,answer
+activity_sensitive,mania,steps,1.0,1,1.5,answer + first signs
+activity_sensitive,mania,activity_timing,0.0566253662109375,1,2.9150619506835938,answer + first signs
+activity_sensitive,mania,activity_variability,1.0,1,1.5,answer + first signs
+activity_sensitive,mania,distance,1.0,1,1.5,answer + first signs
+activity_sensitive,depression,sleep_duration,0.1806640625,1,2.72900390625,answer
+activity_sensitive,depression,sleep_onset,0.0085296630859375,1,2.9872055053710938,answer
+activity_sensitive,depression,wake_time,0.0115509033203125,1,2.9826736450195312,answer
+activity_sensitive,depression,night_awakenings,0.50048828125,-1,2.249267578125,answer
+activity_sensitive,depression,sleep_variability,0.017181396484375,1,2.9742279052734375,answer
+activity_sensitive,depression,steps,1.0,-1,1.5,answer + first signs
+activity_sensitive,depression,activity_timing,0.113525390625,1,2.8297119140625,answer + first signs
+activity_sensitive,depression,activity_variability,0.30999755859375,-1,2.535003662109375,answer + first signs
+activity_sensitive,depression,distance,1.0,-1,1.5,answer + first signs
+sleep_sensitive,mania,sleep_duration,1.0,-1,1.5,answer + first signs
+sleep_sensitive,mania,sleep_onset,1.0,1,1.5,answer + first signs
+sleep_sensitive,mania,wake_time,0.1873779296875,-1,2.71893310546875,answer
+sleep_sensitive,mania,night_awakenings,0.52685546875,-1,2.209716796875,answer
+sleep_sensitive,mania,sleep_variability,0.6203613281249999,1,2.0694580078125,answer + first signs
+sleep_sensitive,mania,steps,0.4420166015625,1,2.33697509765625,answer + first signs
+sleep_sensitive,mania,activity_timing,0.411376953125,1,2.3829345703125,answer
+sleep_sensitive,mania,activity_variability,0.118011474609375,1,2.8229827880859375,answer + first signs
+sleep_sensitive,mania,distance,0.338623046875,-1,2.4920654296875,answer
+sleep_sensitive,depression,sleep_duration,1.0,1,1.5,answer + first signs
+sleep_sensitive,depression,sleep_onset,1.0,1,1.5,answer + first signs
+sleep_sensitive,depression,wake_time,0.99755859375,1,1.503662109375,answer
+sleep_sensitive,depression,night_awakenings,0.9467773437500001,-1,1.5798339843749998,answer
+sleep_sensitive,depression,sleep_variability,0.0242156982421875,1,2.9636764526367188,answer + first signs
+sleep_sensitive,depression,steps,0.88330078125,-1,1.675048828125,answer + first signs
+sleep_sensitive,depression,activity_timing,0.1072998046875,1,2.83905029296875,answer
+sleep_sensitive,depression,activity_variability,0.19500732421875,-1,2.707489013671875,answer + first signs
+sleep_sensitive,depression,distance,0.66455078125,-1,2.003173828125,answer
+vague,mania,sleep_duration,0.6,-1,2.1,population
+vague,mania,sleep_onset,0.5,1,2.25,population
+vague,mania,wake_time,0.3,-1,2.55,population
+vague,mania,night_awakenings,0.2,1,2.7,population
+vague,mania,sleep_variability,0.4,1,2.4,population
+vague,mania,steps,0.5,1,2.25,population
+vague,mania,activity_timing,0.3,1,2.55,population
+vague,mania,activity_variability,0.3,1,2.55,population
+vague,mania,distance,0.4,1,2.4,population
+vague,depression,sleep_duration,0.5,1,2.25,population
+vague,depression,sleep_onset,0.3,1,2.55,population
+vague,depression,wake_time,0.5,1,2.25,population
+vague,depression,night_awakenings,0.3,1,2.55,population
+vague,depression,sleep_variability,0.3,1,2.55,population
+vague,depression,steps,0.6,-1,2.1,population
+vague,depression,activity_timing,0.2,1,2.7,population
+vague,depression,activity_variability,0.2,-1,2.7,population
+vague,depression,distance,0.5,-1,2.25,population

@@ -193,13 +193,17 @@ def test_run_alerts_switch(cfg):
     scores = pd.DataFrame({"D_mania": ones(n, 5, 30), "D_depression": ones(n, 6, 30)},
                           index=pd.date_range(START, periods=n, freq="D"))
     sp = cfg.alerts.fast
-    off = run_alerts(scores, onb, cfg)
+
+    def with_switch(on: bool):
+        return cfg.model_copy(update={"alerts": cfg.alerts.model_copy(update={"one_message_per_window": on})})
+
+    off = run_alerts(scores, onb, with_switch(False))
     for s in ("mania", "depression"):
         sm = smooth_of(scores[f"D_{s}"].to_numpy(), sp)
         assert off[f"alert_{s}"].to_numpy().tolist() == alert_days(scores[f"D_{s}"].to_numpy(), sm, cfg.alerts.threshold, sp).tolist()
     assert off["alert_mania"].iloc[6] and off["alert_depression"].iloc[7]
-    on_cfg = cfg.model_copy(update={"alerts": cfg.alerts.model_copy(update={"one_message_per_window": True})})
-    on = run_alerts(scores, onb, on_cfg)
+    on = run_alerts(scores, onb, with_switch(True))
     assert on["alert_mania"].iloc[6] and not on["alert_depression"].iloc[7] and on["alert_depression"].iloc[9]
-    assert not cfg.alerts.one_message_per_window                  # off by default
+    assert cfg.alerts.one_message_per_window                      # on by default (config/pipeline.yaml)
+    assert run_alerts(scores, onb, cfg).equals(on)
     assert on["D_mania_smooth"].equals(off["D_mania_smooth"])
