@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="350" viewBox="0 0 340 350" font-family="Helvetica, Arial, sans-serif" font-size="12">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#111"/>
+    </marker>
+  </defs>
+  <rect width="340" height="350" fill="#fff"/>
+  <g fill="none" stroke="#111" stroke-width="1.2">
+    <!-- boxes -->
+    <rect x="80" y="10" width="180" height="34" rx="6"/>
+    <rect x="80" y="74" width="180" height="34" rx="6"/>
+    <rect x="80" y="138" width="180" height="34" rx="6"/>
+    <path d="M170 196 L250 226 L170 256 L90 226 Z"/>
+    <rect x="80" y="286" width="180" height="34" rx="6"/>
+    <!-- main flow -->
+    <path d="M170 44 V72" marker-end="url(#a)"/>
+    <path d="M170 108 V136" marker-end="url(#a)"/>
+    <path d="M170 172 V194" marker-end="url(#a)"/>
+    <path d="M170 256 V284" marker-end="url(#a)"/>
+    <!-- no: today becomes part of the baseline -->
+    <path d="M250 226 H300 V91 H262" marker-end="url(#a)"/>
+    <!-- feedback from the user -->
+    <path d="M80 303 H40 V91 H78" marker-end="url(#a)"/>
+  </g>
+  <g fill="#111" text-anchor="middle" dominant-baseline="middle">
+    <text x="170" y="27">Onboarding questions</text>
+    <text x="170" y="91">Personal baseline</text>
+    <text x="170" y="155">Today’s watch &amp; phone data</text>
+    <text x="170" y="226">Lasting change?</text>
+    <text x="170" y="303">Message: “Does this fit?”</text>
+  </g>
+  <g fill="#555" font-size="10.5" dominant-baseline="middle">
+    <text x="258" y="216">no</text>
+    <text x="178" y="270">yes</text>
+    <text x="306" y="158" transform="rotate(90 306 158)" text-anchor="middle">day added to baseline</text>
+    <text x="34" y="197" transform="rotate(-90 34 197)" text-anchor="middle">reply adjusts weights</text>
+  </g>
+</svg>

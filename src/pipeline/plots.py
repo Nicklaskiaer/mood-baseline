@@ -9,6 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402,F401  (PercentFormatter)
 import pandas as pd  # noqa: E402
 
 from .contracts import FEATURE_GROUPS, GROUPS  # noqa: E402
@@ -303,6 +304,76 @@ def plot_operating_curve(curve: pd.DataFrame, settings: list[str], threshold: fl
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+REPORT_SETTINGS = [("blended", "Blended (proposed)"), ("sr_only", "Self-report only"), ("sensor_only", "Sensor only")]
+
+
+def plot_report_summary(episodes: pd.DataFrame, false_alarms: pd.DataFrame, path: Path,
+                        ci_level: float = 0.95) -> Path:
+    """The one results figure for the report body.
+
+    (a) Share of injected episodes detected by an alert the episode caused (an alert that also fires
+    on the unmodified data in the same window does not count), by start day, per baseline version,
+    with Wilson intervals. (b) False alerts per 30 observed days on unmodified data, worst persona.
+    Also saved as PDF next to the PNG, for LaTeX."""
+    from .evaluate import wilson
+
+    ep = episodes[(episodes["scale"] == 1.0) if "scale" in episodes else slice(None)].copy()
+    ep["caused"] = ep["detected"].astype(bool) & ~ep["matching_alert_without_injection"].astype(bool)
+    start_days = sorted(ep["start_day"].unique())
+    # Events are moved past data gaps: label the actual start range (per episode type) where it moved.
+    actual = ep.groupby(["start_day", "kind"])["actual_start_day"].mean()
+    ticks = []
+    for d in start_days:
+        lo, hi = round(actual[d].min()), round(actual[d].max())
+        ticks.append(f"Day {d}" if hi - d < 3 else f"Day {lo}" if lo == hi else f"Day {lo}–{hi}")
+
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(7.4, 3.0), facecolor=SURFACE,
+                                 gridspec_kw={"width_ratios": [2.1, 1]})
+    for k, ((setting, label), color, marker) in enumerate(zip(REPORT_SETTINGS, CATEGORICAL, "osD")):
+        d = ep[ep["setting"] == setting].groupby("start_day")["caused"].agg(["sum", "count"]).reindex(start_days)
+        rate = d["sum"] / d["count"]
+        ci = [wilson(int(s), int(n), ci_level) for s, n in zip(d["sum"], d["count"])]
+        x = [i + (k - 1) * 0.06 for i in range(len(start_days))]   # dodge equal values
+        ax.vlines(x, [c[0] for c in ci], [c[1] for c in ci], color=color, linewidth=1, alpha=0.5)
+        ax.plot(x, rate, color=color, linewidth=2, marker=marker, markersize=6, label=label,
+                markeredgecolor=SURFACE, markeredgewidth=1)
+    ax.set_xticks(range(len(start_days)), ticks)
+    ax.set_xlim(-0.3, len(start_days) - 0.7)
+    ax.set_ylim(0, 1)
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+    ax.set_ylabel("Episodes detected", fontsize=8.5, color=TEXT_2)
+    ax.set_xlabel("Episode starts (days after onboarding)", fontsize=8.5, color=TEXT_2)
+    ax.set_title("(a) Episodes detected, caused by the episode", loc="left", fontsize=9.5, color=TEXT)
+    _style(ax)
+    ax.tick_params(labelsize=8)
+    ax.legend(fontsize=8, frameon=False, loc="upper left")
+
+    fa = false_alarms[~false_alarms["suppress_tagged"].astype(bool)] if "suppress_tagged" in false_alarms else false_alarms
+    worst = [fa[fa["setting"] == s]["per30_observed"].max() for s, _ in REPORT_SETTINGS]
+    y = list(range(len(REPORT_SETTINGS)))[::-1]
+    bx.barh(y, worst, color=CATEGORICAL[:len(REPORT_SETTINGS)], height=0.55)
+    for yi, v in zip(y, worst):
+        bx.text(v + 0.04, yi, f"{v:.2f}", va="center", fontsize=8, color=TEXT)
+    bx.axvline(1.0, color=TEXT_2, linewidth=0.8, linestyle=(0, (3, 3)))
+    bx.text(1.0, len(REPORT_SETTINGS) - 0.45, "target ≤ 1", fontsize=7.5, color=TEXT_2, ha="center")
+    bx.set_yticks(y, [lbl for _, lbl in REPORT_SETTINGS])
+    bx.set_xlim(0, max(1.5, max(worst) * 1.25))
+    bx.set_ylim(-0.6, len(REPORT_SETTINGS) - 0.2)
+    bx.set_xlabel("Per 30 days, worst persona", fontsize=8.5, color=TEXT_2)
+    bx.set_title("(b) False alerts", loc="left", fontsize=9.5, color=TEXT)
+    _style(bx)
+    bx.grid(axis="y", visible=False)
+    bx.grid(axis="x", color=GRID, linewidth=0.6)
+    bx.tick_params(labelsize=8)
+
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200, facecolor=SURFACE)
+    fig.savefig(path.with_suffix(".pdf"), facecolor=SURFACE)
     plt.close(fig)
     return path
 

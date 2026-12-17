@@ -1,0 +1,28 @@
+% Minimal flowchart of the Ally prototype. Needs in the preamble:
+%   \usepackage{tikz}
+%   \usetikzlibrary{positioning,shapes.geometric,arrows.meta}
+% Same layout as docs/figures/app_flowchart.svg.
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm,
+  box/.style={draw, rounded corners=2pt, minimum width=46mm, minimum height=7mm, align=center, font=\small},
+  choice/.style={draw, diamond, aspect=2.6, inner sep=1pt, align=center, font=\small},
+  lbl/.style={font=\scriptsize, text=black!65},
+  >={Stealth[length=2mm]}]
+  \node[box] (onb) {Onboarding questions};
+  \node[box, below=of onb] (base) {Personal baseline};
+  \node[box, below=of base] (data) {Today's watch \& phone data};
+  \node[choice, below=of data] (chg) {Lasting change?};
+  \node[box, below=of chg] (msg) {Message: ``Does this fit?''};
+  \draw[->] (onb) -- (base);
+  \draw[->] (base) -- (data);
+  \draw[->] (data) -- (chg);
+  \draw[->] (chg) -- node[lbl, right] {yes} (msg);
+  \draw[->] (chg.east) -- node[lbl, above] {no} ++(8mm,0) |- node[lbl, pos=0.25, sloped, above] {day added to baseline} (base.east);
+  \draw[->] (msg.west) -- ++(-8mm,0) |- node[lbl, pos=0.25, sloped, above] {reply adjusts weights} (base.west);
+\end{tikzpicture}
+\caption{The Ally prototype. The baseline starts from the onboarding answers and is updated with each
+day of data; a lasting change leads to a message, and the user's reply adjusts the weights.}
+\label{fig:app-flow}
+\end{figure}

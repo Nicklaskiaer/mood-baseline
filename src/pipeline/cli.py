@@ -142,7 +142,8 @@ def cmd_run(config_path: str, persona: str, mode: str = "blended", sensitivity_o
 def cmd_evaluate(config_path: str, scorer=None) -> None:
     from .baseline import load_population_priors
     from .evaluate import SETTINGS, Ctx, calibrate, evaluate, setting_name, write_report
-    from .plots import plot_ablation, plot_band, plot_dose_response, plot_operating_curve, plot_scores
+    from .plots import (plot_ablation, plot_band, plot_dose_response, plot_operating_curve, plot_report_summary,
+                        plot_scores)
     from .questions import load_bank
     from .replay import replay
     from .simulate import inject, shift_to_coverage
@@ -183,6 +184,7 @@ def cmd_evaluate(config_path: str, scorer=None) -> None:
     plot_ablation(results["episodes_summary"], main_settings, figs / "paper_ablation.png")
     plot_operating_curve(results["operating_curve"], main_settings, threshold, figs / "paper_operating_curve.png")
     plot_dose_response(results["dose_response"], figs / "paper_dose_response.png")
+    plot_report_summary(results["episodes"], results["false_alarms"], figs / "report_results.png", sim.ci_level)
     log.info("wrote paper figures to %s", figs)
 
 
